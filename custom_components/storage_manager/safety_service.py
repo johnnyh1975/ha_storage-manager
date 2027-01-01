@@ -148,7 +148,9 @@ class Safety:
     async def async_health(self, *, force: bool = False) -> health.Health:
         """Health checks for the database and the backups (cached)."""
         if force:
-            self._c.invalidate("health", "statistics_issues", "backup_info", "counted_by")
+            self._c.invalidate(
+                "health", "statistics_issues", "meter_jumps", "backup_info", "counted_by"
+            )
         found: health.Health | None = await self._c.cached(
             "health", HEALTH_MAX_AGE, self._async_build_health
         )
@@ -170,6 +172,7 @@ class Safety:
             known = self._c.known_entities()
             for item in stat_issues["items"]:
                 item["orphan"] = item["statistic_id"] not in known
+            stat_issues = {**stat_issues, "jumps": await self._c.meter_jumps.async_list()}
         info: health.BackupInfo | None = await self._c.cached(
             "backup_info", BACKUPS_MAX_AGE, lambda: health.async_backup_info(hass)
         )

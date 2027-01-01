@@ -108,6 +108,8 @@ Only the modules in these tables delete. **A new place that deletes is a change 
 | The old name of a statistic moved to its successor | `statistic_move.py` | Panel | yes |
 | Hours a rescue or a move had added | `rescue.py`, `statistic_move.py` | Undo | |
 
+`meter_jumps.py` deletes nothing, but it changes totals: after a look and a yes in the panel, with Undo.
+
 The SQL for this is in `database.py`, `undo.py` and the modules named. A repack (`repack.py`) deletes no rows.
 
 ### Outside the database

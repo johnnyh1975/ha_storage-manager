@@ -965,6 +965,10 @@ export const styles = css`
   .hs-part li > .txt { flex: 1 1 150px; min-width: 0; overflow-wrap: anywhere; }
   .hs-part li > details { flex: 1 1 100%; }
   .hs-days { display: flex; gap: 2px; margin: 8px 0 4px; }
+  .jump-bars { display: flex; align-items: flex-end; gap: 3px; height: 72px; border-bottom: 1px solid var(--secondary-text-color, #727272); margin: 4px 0 8px; }
+  .jump-bars i { flex: 1; background: var(--primary-color, #03a9f4); border-radius: 2px 2px 0 0; }
+  .jump-bars i.off { background: var(--error-color, #db4437); }
+  .jump-label { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
   .hs-days i { flex: 1; height: 18px; border-radius: 2px; background: color-mix(in srgb, var(--success-color, #43a047) 40%, transparent); }
   .hs-days i.gap { background: repeating-linear-gradient(45deg, var(--warning-color, #ffa600) 0 3px, transparent 3px 6px); outline: 1px solid var(--warning-color, #ffa600); }
   .hs-axis { display: flex; justify-content: space-between; margin-bottom: 8px; }

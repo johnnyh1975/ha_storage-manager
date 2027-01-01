@@ -5513,6 +5513,11 @@
        "spans": []
       },
       "items": [],
+      "jumps": {
+       "count": 0,
+       "hidden": 0,
+       "items": []
+      },
       "more": 0,
       "types": {
        "entity_no_longer_recorded": 1,

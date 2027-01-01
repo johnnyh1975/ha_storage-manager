@@ -35,6 +35,7 @@ const HISTORY_ICONS = {
   enable_dead: "mdi:power-plug-outline",
   statistic_moved: "mdi:chart-line",
   statistics_rescued: "mdi:chart-line",
+  meter_jump_corrected: "mdi:counter",
   statistics_on: "mdi:chart-line",
   statistics_age: "mdi:chart-line",
   statistics_age_run: "mdi:chart-line",

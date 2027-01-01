@@ -353,6 +353,19 @@ async def _move_statistic(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) 
     )
 
 
+async def _meter_jump(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
+    return await c.async_meter_jump(msg["metadata_id"], msg["at"])
+
+
+async def _meter_jump_correct(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
+    return await c.async_meter_jump_correct(msg["metadata_id"], msg["at"])
+
+
+async def _meter_jump_hide(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
+    await c.async_meter_jump_hide(msg["metadata_id"], msg["at"], msg["hidden"])
+    return await c.async_health()
+
+
 async def _rescue_sources(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_rescue_sources(backups=msg["backups"])
 
@@ -1018,6 +1031,34 @@ def async_setup(hass: HomeAssistant) -> None:
         _grafana_setup,
     )
     _register(hass, {"type": f"{DOMAIN}/grafana_remove"}, _grafana_remove)
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/meter_jump",
+            vol.Required("metadata_id"): vol.All(int, vol.Range(min=1)),
+            vol.Required("at"): vol.Coerce(float),
+        },
+        _meter_jump,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/meter_jump_correct",
+            vol.Required("metadata_id"): vol.All(int, vol.Range(min=1)),
+            vol.Required("at"): vol.Coerce(float),
+        },
+        _meter_jump_correct,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/meter_jump_hide",
+            vol.Required("metadata_id"): vol.All(int, vol.Range(min=1)),
+            vol.Required("at"): vol.Coerce(float),
+            vol.Required("hidden"): bool,
+        },
+        _meter_jump_hide,
+    )
     _register(
         hass,
         {

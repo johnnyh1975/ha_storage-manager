@@ -3,6 +3,7 @@ import { LitElement, html, nothing } from "lit";
 import { DatabaseSection, FIRST, tierDays } from "./database-section.js";
 import { HealthSection } from "./health-section.js";
 import { DbHealth } from "./db-health.js";
+import { MeterJumps } from "./meter-jumps.js";
 import { OverviewSection } from "./overview-section.js";
 import { ActivitySection, latest } from "./activity-section.js";
 import { CleanupSection } from "./cleanup-section.js";
@@ -96,7 +97,7 @@ const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15
 // marks the browser history step of an open dialog or detail sheet
 const OWN_STEP = "storageManagerOpen";
 
-class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(InfluxKeep(InfluxSection(InfluxList(InfluxRefused(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(KeepList(RulesSection(CleanupSection(ActivitySection(OverviewSection(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement)))))))))))))))))))))) {
+class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(InfluxKeep(InfluxSection(InfluxList(InfluxRefused(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(KeepList(RulesSection(CleanupSection(ActivitySection(OverviewSection(MeterJumps(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement))))))))))))))))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -588,7 +589,9 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     const blocked = !p.schema_ok ? "undo_error_schema" : p.free < p.need ? "undo_error_no_space" : null;
     this._dialog = {
       title: t("undo_title"),
-      body: p.rescued
+      body: p.corrected
+        ? html`<p>${t("undo_jump", { name: this.hass?.states?.[p.corrected.statistic_id]?.attributes?.friendly_name || p.corrected.statistic_id })}</p>`
+        : p.rescued
         ? html`<p>${t("undo_rescued", { count: number(p.rescued.statistics, this.lang) })}</p>
           ${blocked ? html`<p class="warn-text">${t(blocked, { need: bytes(p.need, this.lang), missing: (p.missing || []).join(", ") })}</p>` : nothing}`
         : html`<p>${t("undo_body", { date: dateTime(p.created, this.lang) })}</p>
@@ -643,7 +646,10 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       const skipped = Object.values(res.skipped || {}).reduce((a, b) => a + b, 0);
       const recreated = res.recreated || [];
       const restart = this._restartAfterUndo({ ...res.retention, ...res.group_rules });
-      if (skipped || recreated.length || restart !== nothing) {
+      if (res.corrected !== undefined) {
+        this._showToast(t(res.changed ? "undo_jump_left" : "undo_jump_done"));
+        await this._loadHealth();
+      } else if (skipped || recreated.length || restart !== nothing) {
         // not everything came back: say what and why, in a message that stays
         this._dialog = {
           title: t(skipped || recreated.length ? "undo_partial_title" : "undo_title"),

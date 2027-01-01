@@ -169,7 +169,7 @@ NOT_COPIED = frozenset(
         "stats_limits_applied",
         # belong to this installation: its entities, backups and notices
         *("lean_templates", "disabled_dead", "kept_backups", "migrated_from"),
-        *("dismissed", "attestations", "hidden_checks", "hidden_unseen"),
+        *("dismissed", "attestations", "hidden_checks", "hidden_unseen", "jumps_fine"),
         # the InfluxDB connected here, the choice for it and what was copied
         "influx",
         # the Grafana found or installed here, with a token of its own

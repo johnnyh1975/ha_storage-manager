@@ -17,7 +17,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
 
 from . import backups as backup_mod
-from . import database, external_backups, purge_watch, small_backups, statistics_check
+from . import database, external_backups, meter_jumps, purge_watch, small_backups, statistics_check
 from .const import DOMAIN, NAME
 from .store import Integrity, Writer
 
@@ -122,6 +122,7 @@ class Values(TypedDict, total=False):
     items: list[statistics_check.Issue]
     more: int
     gaps: statistics_check.Gaps | None
+    jumps: meter_jumps.Jumps | None
     duplicates: int | None
     writers: list[Writer]
     # how many, how old, and when
@@ -371,8 +372,8 @@ def purge_check(purge: purge_watch.PurgeStatus | None) -> Check:
 def statistics_check_row(report: statistics_check.Report | None) -> Check:
     """Health check row for the long-term statistics (statistics_check.async_report).
 
-    A problem Home Assistant reports, or an hour a statistic has twice, needs
-    a look. Hours without statistics are only information: Home Assistant did
+    A problem Home Assistant reports, an hour a statistic has twice, or a
+    possible wrong jump of a meter needs a look. Hours without statistics are only information: Home Assistant did
     not run then, and nothing can fill them.
     """
     if report is None:
@@ -381,7 +382,8 @@ def statistics_check_row(report: statistics_check.Report | None) -> Check:
     count = sum(types.values())
     duplicates = int(report["duplicates"] or 0)
     gaps = report["gaps"]
-    if count or duplicates:
+    jumps = report.get("jumps")
+    if count or duplicates or (jumps and jumps["count"]):
         status = WARNING
     elif gaps and gaps["hours"]:
         status = INFO
@@ -396,6 +398,7 @@ def statistics_check_row(report: statistics_check.Report | None) -> Check:
         more=report["more"],
         gaps=gaps,
         duplicates=report["duplicates"],
+        jumps=jumps,
     )
 
 

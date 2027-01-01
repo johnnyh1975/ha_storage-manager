@@ -170,6 +170,25 @@ The statistics check uses Home Assistant's own validation, the same as **Setting
 - **Hours without any statistics** in the last 30 days are rare: after a restart Home Assistant compiles missed hours itself. A gap stays when it was off longer than the history reaches back, the compile failed, or the clock jumped. Home Assistant cannot fill it later, only another database that still has these hours can, such as a damaged copy (**Bring statistics back**); either way it explains a gap or a jump in an energy graph.
 - **Duplicate hours** are counted only where the database lacks the unique index that prevents them.
 
+## Wrong meter jumps
+
+A meter that reports 0 (or anything far off) for a moment looks to Home Assistant like one that began anew: with the next right reading it counts the whole reading once more. One hour then shows years of use, and every total after it is too high.
+
+**How one is found.** Once a day Storage Manager looks through the hourly statistics of all meters. An hour counts as a possible wrong jump only when all of this is true:
+
+- the reading comes back to where it was within two days, while the total rose by about a whole reading,
+- the use in that hour is more than five times the largest normal hour of this meter.
+
+A large use alone is not enough, so a charging car or a washing machine is not reported. Meters that start at 0 every day by themselves, and those with fewer than 30 hours of use, are found less often or not at all.
+
+**What you see.** **Database > Database health** lists each one with its hour. **Look** shows the hours around it now and once corrected, the use of that day and, where Home Assistant works out the cost of this meter itself, that of the cost. Nothing is corrected without your yes. If the hour is right, **This is right, do not report it again** takes it off the list; it stays under the ones you took for right.
+
+![Possible wrong meter jumps, and one of them now and once corrected, light and dark (example data)](images/meter-jumps.png)
+
+**The correction** takes the use that never was off all totals from that hour on. The hours before, the readings and the history stay as they are. The cost goes along when its step fits the price of the month before; where it cannot be told for sure, the dialog says that it stays. Costs from your own sensors and daily or monthly helpers made from the meter are not corrected. With the [copy in InfluxDB](#long-term-data-in-influxdb) switched on, the corrected totals get there with the next daily comparison.
+
+**Undo** adds exactly this amount again, for 14 days, and leaves a statistic alone that was changed since.
+
 ## Is the nightly purge stuck?
 
 Every night at 04:12 Home Assistant deletes what is older than its number of days. When that fails, the database grows although nothing records more.

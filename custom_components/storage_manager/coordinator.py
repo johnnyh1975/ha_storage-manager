@@ -46,6 +46,7 @@ from . import (
     influx_setup,
     influx_types,
     logs,
+    meter_jumps,
     network_search,
     recorder_config,
     recorder_usage,
@@ -175,6 +176,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         self.outlook = Outlook(self)
         self.statistic_move = statistic_move.StatisticMove(self)
         self.rescue = rescue.Rescue(self)
+        self.meter_jumps = meter_jumps.MeterJumps(self)
         self.influx = Influx(self)
         self.grafana = grafana.Grafana(self)
         self.lean_templates = LeanTemplates(self)
@@ -1464,6 +1466,20 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         return await self.statistic_move.async_move(
             statistic_id, target, dry_run=dry_run, expect=expect
         )
+
+    # ---- meters that jumped (meter_jumps.py) -----------------------------
+
+    async def async_meter_jump(self, metadata_id: int, at: float) -> meter_jumps.Preview:
+        """What a jump did, and what correcting it changes."""
+        return await self.meter_jumps.async_preview(metadata_id, at)
+
+    async def async_meter_jump_correct(self, metadata_id: int, at: float) -> meter_jumps.Corrected:
+        """Take the use that never was off the sums."""
+        return await self.meter_jumps.async_correct(metadata_id, at)
+
+    async def async_meter_jump_hide(self, metadata_id: int, at: float, hidden: bool) -> None:
+        """Take a jump for right, or list it again."""
+        await self.meter_jumps.async_hide(metadata_id, at, hidden)
 
     # ---- statistics out of another database (rescue.py) ----------------
 

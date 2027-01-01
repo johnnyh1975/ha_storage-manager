@@ -121,6 +121,23 @@ class RescuedHours(TypedDict):
     gap: NotRequired[bool]
 
 
+class Corrected(TypedDict):
+    """What meter_jumps.py added to the sums of one statistic (below 0: taken off)."""
+
+    statistic_id: str
+    metadata_id: int
+    unit: str | None
+    # single rows, [start, added]: hours, and 5-minute rows
+    hours: list[list[float]]
+    short: list[list[float]]
+    # the hour before the jump, and the one from which on all sums have ``by`` added
+    start: float
+    later: float
+    by: float
+    # what the sum rises by between these two, once corrected
+    step: float
+
+
 def rescued_key(metadata_id: int, before: float, gap: bool) -> str:
     """Under which name the activity keeps which rows a rescue wrote.
 
@@ -144,6 +161,8 @@ class SpecNote(TypedDict, total=False):
     old_statistics: list[str]
     # hours a rescue added (Spec.rescued)
     rescued: list[RescuedHours]
+    # sums a correction changed (Spec.corrected)
+    corrected: list[Corrected]
     # entities whose values were deleted in InfluxDB
     influx: list[str]
 
@@ -233,6 +252,8 @@ class Spec:
     # hours a rescue adds (rescue.py): nothing is deleted, so no rows are
     # saved; the header lists what each statistic was to get
     rescued: list[RescuedHours] = field(default_factory=list)
+    # sums a correction changes (meter_jumps.py): no rows are saved either
+    corrected: list[Corrected] = field(default_factory=list)
 
     def empty(self) -> bool:
         return not (self.states or self.statistics or self.event_types or self.old_statistics)
@@ -246,6 +267,8 @@ class Spec:
         }
         if self.rescued:
             note["rescued"] = self.rescued
+        if self.corrected:
+            note["corrected"] = self.corrected
         return note
 
 

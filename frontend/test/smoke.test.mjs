@@ -9030,4 +9030,111 @@ describe("found in the review before 2.2.0b3", () => {
       await close();
     }
   });
+
+  const jumps = async (lang, viewport, query) => {
+    const opened = await open(lang, viewport, query);
+    await tab(opened.page, opened.panel, "database");
+    return { ...opened, part: opened.panel.locator("#sec-health .hs-part.jumps"), asked: (type) => opened.page.evaluate((x) => window.__calls.filter((c) => c.type === x), `storage_manager/${type}`) };
+  };
+
+  test("a possible wrong meter jump is shown, explained and corrected only on a click", async () => {
+    const { page, panel, part, asked, errors, close } = await jumps("en", "desktop", "&jumps=5");
+    try {
+      await part.waitFor();
+      assert.match(await part.textContent(), /Possible wrong meter jumps: 5/);
+      assert.match(await part.textContent(), /4,812\s+kWh/);
+      assert.equal(await part.locator(".jump-look:visible").count(), 3, "the rest is folded");
+      await part.locator(".jump-look").first().click();
+      const dialog = panel.locator("[role=dialog]");
+      await dialog.waitFor();
+      const text = (await dialog.textContent()).replace(/\s+/g, " ");
+      assert.match(text, /2:00 PM to 3:00 PM/);
+      assert.match(text, /Was it really 4,812 kWh in this hour\?/);
+      assert.match(text, /highest hour 4,812 kWh.*highest hour 1\.4 kWh/);
+      assert.match(text, /4,825 kWh, then 12\.3 kWh/);
+      assert.match(text, /Cost of that day: 1,444 EUR, then 3\.69 EUR/);
+      assert.equal(await dialog.locator(".jump-bars i.off").count(), 1, "the hour in question stands out once");
+      assert.equal((await asked("meter_jump_correct")).length, 0, "looking changes nothing");
+      await dialog.locator("button", { hasText: /^\s*Correct\s*$/ }).click();
+      await until(async () => (await asked("meter_jump_correct")).length, 1, "the correction");
+      await until(async () => /meter jumps: 4/.test(await part.textContent()), true, "one less");
+      assert.match(await panel.locator(".toast").textContent(), /Meter jump corrected/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a meter jump taken for right is no longer reported, and can be reported again", async () => {
+    const { page, panel, part, asked, errors, close } = await jumps("en", "desktop", "&jumps=1");
+    try {
+      await part.locator(".jump-look").click();
+      await panel.locator(".jump-hide").click();
+      await until(async () => (await asked("meter_jump_hide")).at(-1)?.hidden, true, "hidden");
+      await until(() => part.count(), 0, "the warning is gone");
+      const fine = panel.locator("#sec-health .jumps-fine");
+      await fine.locator("summary").click();
+      await fine.locator(".jump-look").click();
+      await panel.locator(".jump-hide", { hasText: "Report it again" }).click();
+      await until(async () => (await asked("meter_jump_hide")).at(-1)?.hidden, false, "shown again");
+      await part.waitFor();
+      // a cost that cannot be told apart is said, one without cost has no line
+      for (const [cost, words] of [[{ statistic_id: "sensor.c", unit: "EUR", now: 1444, then: null }, /cost of that day stays as it is/], [null, null]]) {
+        await page.evaluate((c) => (window.__jump = { cost: c }), cost);
+        await part.locator(".jump-look").click();
+        const dialog = panel.locator("[role=dialog]");
+        await dialog.waitFor();
+        if (words) assert.match(await dialog.textContent(), words);
+        else assert.doesNotMatch(await dialog.textContent(), /cost/i);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+      }
+      await page.evaluate(() => (window.__jumpGone = true));
+      await part.locator(".jump-look").click();
+      await until(async () => /no longer there/.test(await panel.locator(".toast").textContent()), true, "gone meanwhile");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the Undo of a corrected meter jump names it, and says when it could not all go back", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      for (const [changed, words] of [[0, /Correction undone/], [1, /Not everything could be undone/]]) {
+        await page.evaluate((n) => {
+          window.__fixtures.undo_preview.corrected = { statistic_id: "sensor.energy_meter", at: 1790823600 };
+          window.__answers.undo = { corrected: 1 - n, changed: n };
+          document.querySelector("storage-manager-panel")._previewUndo("9-jump");
+        }, changed);
+        const dialog = panel.locator("[role=dialog]");
+        await dialog.waitFor();
+        assert.match(await dialog.textContent(), /comes back, and all totals after it rise/);
+        await dialog.locator("button").last().click();
+        await until(async () => words.test(await panel.locator(".toast").textContent().catch(() => "")), true, `changed ${changed}`);
+      }
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the meter jumps read well on a phone, light and dark", async () => {
+    for (const theme of ["", "&theme=dark"]) {
+      const { page, panel, part, errors, close } = await jumps("de", "phone", `&jumps=5${theme}`);
+      try {
+        await part.locator("summary").first().click();
+        await noOverflow(page, `jumps ${theme}`);
+        assert.deepEqual(await axe(page, "#sec-health"), [], `axe on the list ${theme}`);
+        await part.locator(".jump-look").first().click();
+        await panel.locator("[role=dialog]").waitFor();
+        await noOverflow(page, `jump dialog ${theme}`);
+        assert.deepEqual(await axe(page, "[role=dialog]"), [], `axe on the dialog ${theme}`);
+        if (process.env.JUMP_SHOTS) await page.screenshot({ path: `${process.env.JUMP_SHOTS}/dialog${theme ? "-dark" : ""}.png` });
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    }
+  });
 });

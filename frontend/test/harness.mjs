@@ -395,6 +395,18 @@ window.__fixtures = fixtures;
   const growth = fixtures.health.database.checks.find((c) => c.key === "growth");
   if (growth && !params.get("checks") && !params.get("purge")) Object.assign(growth, { values: { bytes: 14 * 1024 ** 2, per_day: 2 * 1024 ** 2, before_per_day: 2 * 1024 ** 2 } });
 }
+// &jumps=5: hours in which a meter seems to have counted its whole reading again
+const jumpsOf = (check) => check.values.jumps;
+if (params.get("jumps")) {
+  const check = fixtures.health.database.checks.find((c) => c.key === "statistics");
+  const at = new Date();
+  at.setDate(at.getDate() - 6);
+  at.setHours(14, 0, 0, 0);
+  const items = Array.from({ length: +params.get("jumps") }, (_, i) => ({
+    statistic_id: i ? "sensor.meter_" + i : "sensor.energy_meter", metadata_id: i + 1, unit: i === 1 ? "m³" : "kWh",
+    at: at.getTime() / 1000 - i * 40 * 86400, use: i ? 812.4 + i : 4812.3, hidden: false }));
+  Object.assign(check, { status: "warning", values: { ...check.values, jumps: { items, count: items.length, hidden: 0 } } });
+}
 // the socket's subscriptions; __reconnect drops them all and fires "ready"
 // as home-assistant-js-websocket does after it connected again
 const listeners = {};
@@ -876,6 +888,26 @@ window.hass = {
         missing_days: last < 1790823600 ? 19 : 0,
         left: { missing: { count: 3, names: ["sensor.old_plug", "sensor.old_lamp", "sensor.old_fan"] }, old: { count: 1, names: ["sensor.meter_1"] } },
         converted: 2, lost: 57, bad: 2, open_end: true, whole: false, need: 7e8, free: 5e10, ...window.__rescue };
+    }
+    if (type.startsWith("meter_jump")) {
+      const jumps = jumpsOf(fixtures.health.database.checks.find((c) => c.key === "statistics"));
+      const j = jumps.items.find((x) => x.metadata_id === msg.metadata_id && x.at === msg.at);
+      if (!j || window.__jumpGone) throw { code: "storage_manager_error", message: "jump_gone" };
+      const count = () => Object.assign(jumps, { count: jumps.items.filter((x) => !x.hidden).length, hidden: jumps.items.filter((x) => x.hidden).length });
+      if (type === "meter_jump_hide") {
+        j.hidden = msg.hidden;
+        count();
+        return structuredClone(fixtures.health);
+      }
+      if (type === "meter_jump_correct") {
+        if (window.__jumpBlocked) return { blocked: "undo_failed", detail: "no_space" };
+        jumps.items.splice(jumps.items.indexOf(j), 1);
+        count();
+        return { undo: { id: "9-jump" } };
+      }
+      const then = [0.4, 0.3, 0.6, 1.1, 0.9, 0.7, 0.5, 0.8, 1.4, 1.2, 0.6, 0.4];
+      return { ...j, hours: then.map((v, i) => ({ start: j.at + (i - 6) * 3600, now: i === 6 ? j.use : v, then: v })),
+        day_now: 4824.6, day_then: 12.3, cost: { statistic_id: "sensor.energy_meter_cost", unit: "EUR", now: 1444.2, then: 3.69 }, ...window.__jump };
     }
     if (type === "rescue_statistics") {
       return { done: true, statistics: 61, hours: 512345, changed: 0, undo: { id: "9-rescue" }, ...window.__rescued };
