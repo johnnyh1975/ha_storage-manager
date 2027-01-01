@@ -326,6 +326,48 @@ def _bound_age(current: statistics_age.Plan, planned: AgeKept | None) -> statist
     }
 
 
+@dataclass(kw_only=True)
+class _Run:
+    """One cleanup on its way: what was asked for, and what happened so far."""
+
+    targets: list[str]
+    # those of them that delete rows
+    db_targets: list[str]
+    skip_backup: bool
+    emergency: bool
+    automatic: bool
+    # free space before
+    before: int = 0
+    results: dict[str, int] = field(default_factory=dict)
+    errors: list[str] = field(default_factory=list)
+    deleted: Deleted = field(default_factory=lambda: Deleted())
+    # why nothing was deleted in the database
+    blocked: safety.Blocked | None = None
+    chain: safety.Chain | None = None
+    undo_info: undo.Saved | None = None
+    failure: Exception | None = None
+
+    @property
+    def backup(self) -> safety.Copy | None:
+        """The backup made before."""
+        return self.chain["backup"] if self.chain else None
+
+    def details(self) -> dict[str, Any]:
+        """What the activity says about it, with the way back."""
+        details: dict[str, Any] = {
+            "targets": self.targets,
+            "results": self.results,
+            "errors": self.errors,
+        }
+        if self.deleted:
+            details["deleted"] = self.deleted
+        if self.backup:
+            details["backup"] = self.backup["name"]
+        if self.undo_info and self.blocked is None:
+            details["undo"] = self.undo_info
+        return details
+
+
 class CleanupService:
     """Runs the cleanups of one coordinator."""
 
@@ -592,38 +634,31 @@ class CleanupService:
         ``automatic``: started by Storage Manager itself (the nightly backup
         thinning), marked so in the history.
         """
-        unknown = set(targets) - set(ALL_CLEAN_TARGETS)
-        if unknown:
-            raise HomeAssistantError(f"Unknown cleanup targets: {', '.join(sorted(unknown))}")
-        if emergency:
-            if not set(targets) <= EMERGENCY_TARGETS:
-                raise HomeAssistantError("emergency_targets")
-            if not await database.async_frees_here(self._c.hass):
-                # deleting on another machine (or disk) frees nothing here
-                raise HomeAssistantError("emergency_server")
+        await self._refuse_unfit(targets, emergency)
         plan = self._take_plan(plan_id, targets) if plan_id is not None else None
+        run = _Run(
+            targets=targets,
+            db_targets=[t for t in DB_DELETE_TARGETS if t in targets],
+            skip_backup=skip_backup,
+            emergency=emergency,
+            automatic=automatic,
+        )
         # the entry unloads: stopped, not busy (the nightly run says interrupted)
         raise_if_busy(self._c.lock)
         async with self._c.lock, self._shown(targets):
             await self._c.async_refresh()
-            before = self._c.data["disk"]["free"] if self._c.data else 0
-            if emergency and (not self._c.last_update_success or before >= safety.EMERGENCY_BELOW):
+            run.before = self._c.data["disk"]["free"] if self._c.data else 0
+            if emergency and (
+                not self._c.last_update_success or run.before >= safety.EMERGENCY_BELOW
+            ):
                 # fresh numbers only; with room enough the normal chain with backup applies
                 raise HomeAssistantError("emergency_not_needed")
-            results: dict[str, int] = {}
-            errors: list[str] = []
-            deleted: Deleted = {}
-            blocked: safety.Blocked | None = None
-            safety_result: safety.Chain | None = None
-            undo_info: undo.Saved | None = None
-            failure: Exception | None = None
             try:
-                db_targets: list[str] = [t for t in DB_DELETE_TARGETS if t in targets]
                 # chosen once: the backup and the deletion work on the same rows.
                 # Chosen before anything goes: a selection that is refused (Home
                 # Assistant still starting) must not come after deleted files
                 sel = await self.async_select(
-                    db_targets,
+                    run.db_targets,
                     entity_ids=entity_ids,
                     statistic_ids=statistic_ids,
                     event_types=event_types,
@@ -638,181 +673,191 @@ class CleanupService:
                         self._c.hass, database.sqlite_path(self._c.hass), self._c.store
                     )
                 await self._clean_outside_database(
-                    targets, hog_keys, results, errors, plan, seen_at, deleted
+                    targets, hog_keys, run.results, run.errors, plan, seen_at, run.deleted
                 )
                 if emergency:
                     # only event types that are no longer recorded
                     sel.events = [e for e in sel.events if e.get("excluded")]
-                if db_targets or "repack" in targets:
+                if run.db_targets or "repack" in targets:
                     try:
-                        # a repack alone uses no table of the recorder
-                        schema = await self._c.async_schema() if db_targets else None
-                        if schema is not None and not schema["ok"]:
-                            # a recorder schema this version does not know: no own SQL
-                            raise safety.SafetyError(
-                                "schema_unknown",
-                                ", ".join(schema["missing"]) or schema.get("error", ""),
-                            )
-                        if db_targets:
-                            estimate = self._delete_estimate(db_targets, sel)
-                            nightly = database.purges_nightly(self._c.hass)
-                            # no room for a backup or an undo file in an emergency
-                            planned = (
-                                self._c.undo.planned(db_targets, purges_nightly=nightly)
-                                and not emergency
-                            )
-                            if (
-                                not planned
-                                and not emergency
-                                and not skip_backup
-                                and self._c.options[CONF_TARGETED_BACKUP]
-                                and not self._c.options[CONF_BACKUP_BEFORE_DELETE]
-                                and _needs_backup(db_targets, purges_nightly=nightly)
-                            ):
-                                # the rows cannot go into an undo file (outdated rows
-                                # with the nightly purge off) and no full backup is
-                                # wanted instead: stop, as when an undo file fails
-                                raise safety.SafetyError("undo_failed", "purge")
-                            safety_result = chain = await self._c.async_safety(
-                                skip_backup=skip_backup or planned or emergency,
-                                delete_bytes=(
-                                    min(_largest_step(sel), safety.EMERGENCY_STEP_BYTES)
-                                    if emergency
-                                    else estimate
-                                ),
-                                backup_needed=_needs_backup(
-                                    db_targets, purges_nightly=database.purges_nightly(self._c.hass)
-                                ),
-                                emergency=emergency,
-                            )
-                            if planned:
-                                spec = self._c.undo.spec_for(db_targets, sel)
-                                undo_info = await self._c.undo.async_protect(
-                                    spec, estimate, skip_backup, chain
-                                )
-                        else:
-                            await self._async_require_integrity()
+                        await self._make_safe(run, sel)
                     except safety.SafetyError as err:
-                        blocked = {"reason": err.reason, "detail": err.detail}
-                if blocked is None and db_targets:
-                    # with what a restart needs to keep Undo reachable
-                    note: dict[str, Any] = {"targets": db_targets}
-                    if undo_info:
-                        note["undo"] = undo_info
-                    if backup_now := (safety_result["backup"] if safety_result else None):
-                        note["backup"] = backup_now["name"]
-                    # the same dict the steps fill: what was switched off or
-                    # disabled is saved with the note as it happens
-                    note["deleted"] = deleted
-                    await self._c.store.async_mark_running("cleanup", note)
-                if blocked is None:
-                    await self._clean_database(
-                        db_targets, sel, results, deleted, steps=emergency, errors=errors
-                    )
-                    if "unused_statistics" in db_targets:
-                        await self._clean_unused_statistics(sel, results, deleted, errors)
-                    if "events" in db_targets:
-                        if emergency and await self._free_now() < safety.EMERGENCY_MIN_FREE:
-                            errors.append("stopped: too little free space for the next step")
-                            sel.events = []
-                        await self._clean_events(sel, results, deleted)
-                    if "dead" in db_targets:
-                        await self._clean_dead(sel, results, deleted, errors)
-                    if "statistics_age" in db_targets:
-                        await self._clean_statistics_age(results, deleted, sel.age)
-                    if "unused_attributes" in db_targets:
-                        await self._clean_unused_attributes(results, deleted)
-                    if db_targets:
+                        run.blocked = {"reason": err.reason, "detail": err.detail}
+                if run.blocked is None:
+                    if run.db_targets:
+                        await self._note_running(run)
+                        await self._delete_rows(run, sel)
                         # a fresh sample for the effect chart and fresh sizes
                         self._c.schedule_reanalysis()
                     if "repack" in targets:
-                        await self._clean_repack(repack_method, convert, results, errors)
+                        await self._clean_repack(repack_method, convert, run.results, run.errors)
             except Exception as err:  # noqa: BLE001 - logged with what was done, then raised
                 # what was deleted until here, and the backup for undo, must
                 # stay in the history
-                failure = err
-                if deleted or any(t in results for t in DB_DELETE_TARGETS):
+                run.failure = err
+                if run.deleted or any(t in run.results for t in DB_DELETE_TARGETS):
                     # the sizes shown follow what went before the error
                     self._c.schedule_reanalysis()
             except BaseException as err:
                 # cancelled (Home Assistant stops): no more awaiting, but the
                 # entry with its Undo is written before the running note goes
-                cut: dict[str, Any] = {"targets": targets, "results": results, "errors": errors}
-                cut["failed"] = type(err).__name__
-                if deleted:
-                    cut["deleted"] = deleted
-                if backup_cut := (safety_result["backup"] if safety_result else None):
-                    cut["backup"] = backup_cut["name"]
-                if undo_info and blocked is None:
-                    cut["undo"] = undo_info
                 self._c.store.data.running = None
-                self._c.store.log("cleanup", _freed(results), cut)
+                self._c.store.log(
+                    "cleanup", _freed(run.results), {**run.details(), "failed": type(err).__name__}
+                )
                 self._c.store.schedule_save()
                 raise
             finally:
                 self._c.set_busy(None)
                 # the running note stays until the entry that replaces it is
                 # logged below: on disk there is always one of them
-                if plan_id is not None and blocked is None:
+                if plan_id is not None and run.blocked is None:
                     # used up: a second run would delete restored rows again
                     self._plans.pop(plan_id, None)
+            return await self._conclude(run)
 
-            backup_info = safety_result["backup"] if safety_result else None
-            reported = _freed(results)
-            details: dict[str, Any] = {"targets": targets, "results": results, "errors": errors}
-            if failure is not None:
-                details["failed"] = str(failure)[:200] or type(failure).__name__
-            if emergency:
-                details["emergency"] = True
-            if automatic:
-                details["automatic"] = True
-            if deleted:
-                details["deleted"] = deleted
-            if backup_info:
-                details["backup"] = backup_info["name"]
-            if undo_info and blocked is None:
-                details["undo"] = undo_info
-            if blocked:
-                details["blocked"] = blocked["reason"]
-            # the Supervisor breakdown is cached for an hour; it changed now
-            self._c.invalidate("breakdown")
-            try:
-                await self._c.async_refresh()
-            except BaseException as err:
-                # cut short here (an automation stopped, Home Assistant
-                # stopping): what was deleted is logged with its Undo
-                if reported or results or blocked or failure is not None:
-                    self._c.store.data.running = None
-                    self._c.store.log(
-                        "cleanup",
-                        reported,
-                        {**details, "failed": str(err)[:200] or type(err).__name__},
-                    )
-                raise
-            after = self._c.data["disk"]["free"] if self._c.data else before
-            measured = max(after - before, 0)
-            freed = max(measured, reported)
-            if freed or results or blocked or failure is not None:
-                # note cleared and entry logged together; one with an Undo or a
-                # backup is written at once
+    async def _refuse_unfit(self, targets: list[str], emergency: bool) -> None:
+        """Refuse targets that do not exist, or that do not fit the emergency path."""
+        unknown = set(targets) - set(ALL_CLEAN_TARGETS)
+        if unknown:
+            raise HomeAssistantError(f"Unknown cleanup targets: {', '.join(sorted(unknown))}")
+        if emergency:
+            if not set(targets) <= EMERGENCY_TARGETS:
+                raise HomeAssistantError("emergency_targets")
+            if not await database.async_frees_here(self._c.hass):
+                # deleting on another machine (or disk) frees nothing here
+                raise HomeAssistantError("emergency_server")
+
+    async def _make_safe(self, run: _Run, sel: Selection) -> None:
+        """The safety chain before the first row goes: schema, checks, backup, Undo file.
+
+        Raises SafetyError when the cleanup must not go on.
+        """
+        if not run.db_targets:
+            # a repack alone uses no table of the recorder
+            await self._async_require_integrity()
+            return
+        schema = await self._c.async_schema()
+        if not schema["ok"]:
+            # a recorder schema this version does not know: no own SQL
+            raise safety.SafetyError(
+                "schema_unknown",
+                ", ".join(schema["missing"]) or schema.get("error", ""),
+            )
+        emergency, skip_backup = run.emergency, run.skip_backup
+        estimate = self._delete_estimate(run.db_targets, sel)
+        nightly = database.purges_nightly(self._c.hass)
+        backup_needed = _needs_backup(run.db_targets, purges_nightly=nightly)
+        # no room for a backup or an undo file in an emergency
+        planned = self._c.undo.planned(run.db_targets, purges_nightly=nightly) and not emergency
+        if (
+            not planned
+            and not emergency
+            and not skip_backup
+            and self._c.options[CONF_TARGETED_BACKUP]
+            and not self._c.options[CONF_BACKUP_BEFORE_DELETE]
+            and backup_needed
+        ):
+            # the rows cannot go into an undo file (outdated rows
+            # with the nightly purge off) and no full backup is
+            # wanted instead: stop, as when an undo file fails
+            raise safety.SafetyError("undo_failed", "purge")
+        run.chain = await self._c.async_safety(
+            skip_backup=skip_backup or planned or emergency,
+            delete_bytes=(
+                min(_largest_step(sel), safety.EMERGENCY_STEP_BYTES) if emergency else estimate
+            ),
+            backup_needed=backup_needed,
+            emergency=emergency,
+        )
+        if planned:
+            spec = self._c.undo.spec_for(run.db_targets, sel)
+            run.undo_info = await self._c.undo.async_protect(spec, estimate, skip_backup, run.chain)
+
+    async def _note_running(self, run: _Run) -> None:
+        """Save what is about to go, with what a restart needs to keep Undo reachable."""
+        note: dict[str, Any] = {"targets": run.db_targets}
+        if run.undo_info:
+            note["undo"] = run.undo_info
+        if run.backup:
+            note["backup"] = run.backup["name"]
+        # the same dict the steps fill: what was switched off or
+        # disabled is saved with the note as it happens
+        note["deleted"] = run.deleted
+        await self._c.store.async_mark_running("cleanup", note)
+
+    async def _delete_rows(self, run: _Run, sel: Selection) -> None:
+        """Delete in the database, one target after the other."""
+        db_targets, results, deleted, errors = run.db_targets, run.results, run.deleted, run.errors
+        await self._clean_database(
+            db_targets, sel, results, deleted, steps=run.emergency, errors=errors
+        )
+        if "unused_statistics" in db_targets:
+            await self._clean_unused_statistics(sel, results, deleted, errors)
+        if "events" in db_targets:
+            if run.emergency and await self._free_now() < safety.EMERGENCY_MIN_FREE:
+                errors.append("stopped: too little free space for the next step")
+                sel.events = []
+            await self._clean_events(sel, results, deleted)
+        if "dead" in db_targets:
+            await self._clean_dead(sel, results, deleted, errors)
+        if "statistics_age" in db_targets:
+            await self._clean_statistics_age(results, deleted, sel.age)
+        if "unused_attributes" in db_targets:
+            await self._clean_unused_attributes(results, deleted)
+
+    async def _conclude(self, run: _Run) -> Cleaned:
+        """Measure what it freed, write the entry of the activity, and answer."""
+        reported = _freed(run.results)
+        details = run.details()
+        if run.failure is not None:
+            details["failed"] = str(run.failure)[:200] or type(run.failure).__name__
+        if run.emergency:
+            details["emergency"] = True
+        if run.automatic:
+            details["automatic"] = True
+        if run.blocked:
+            details["blocked"] = run.blocked["reason"]
+        happened = bool(run.results or run.blocked or run.failure is not None)
+        # the Supervisor breakdown is cached for an hour; it changed now
+        self._c.invalidate("breakdown")
+        try:
+            await self._c.async_refresh()
+        except BaseException as err:
+            # cut short here (an automation stopped, Home Assistant
+            # stopping): what was deleted is logged with its Undo
+            if reported or happened:
                 self._c.store.data.running = None
-                self._c.store.log("cleanup", freed, details)
-                self._c.async_set_updated_data(
-                    {**self._c.data, "freed_total": self._c.store.data.freed_total}
+                self._c.store.log(
+                    "cleanup",
+                    reported,
+                    {**details, "failed": str(err)[:200] or type(err).__name__},
                 )
-            elif self._c.store.data.running is not None:
-                await self._c.store.async_clear_running()
-            if failure is not None:
-                raise failure
-            return {
-                "freed": freed,
-                "measured": measured,
-                "results": results,
-                "errors": errors,
-                "blocked": blocked,
-                "backup": backup_info,
-                "undo": undo_info if blocked is None else None,
-            }
+            raise
+        after = self._c.data["disk"]["free"] if self._c.data else run.before
+        measured = max(after - run.before, 0)
+        freed = max(measured, reported)
+        if freed or happened:
+            # note cleared and entry logged together; one with an Undo or a
+            # backup is written at once
+            self._c.store.data.running = None
+            self._c.store.log("cleanup", freed, details)
+            self._c.async_set_updated_data(
+                {**self._c.data, "freed_total": self._c.store.data.freed_total}
+            )
+        elif self._c.store.data.running is not None:
+            await self._c.store.async_clear_running()
+        if run.failure is not None:
+            raise run.failure
+        return {
+            "freed": freed,
+            "measured": measured,
+            "results": run.results,
+            "errors": run.errors,
+            "blocked": run.blocked,
+            "backup": run.backup,
+            "undo": run.undo_info if run.blocked is None else None,
+        }
 
     @asynccontextmanager
     async def _shown(self, targets: list[str]) -> AsyncIterator[None]:
