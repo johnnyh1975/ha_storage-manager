@@ -4,8 +4,10 @@ import { bytes, number, dateOnly } from "./format.js";
 
 const LEFT = ["missing", "unit", "new", "old", "external"];
 const DAY = 86400;
+// what the server calls our copy there
+const INFLUX = "influx:statistics";
 const ASK_EVERY = 2000;
-const ICONS = { corrupt: "mdi:database-alert-outline", file: "mdi:file-outline", backup: "mdi:archive-outline" };
+const ICONS = { corrupt: "mdi:database-alert-outline", file: "mdi:file-outline", backup: "mdi:archive-outline", influx: "mdi:chart-timeline-variant" };
 // in the order of the legend: what it is, and its words before and after the yes
 const PARTS = { back: ["rescue_back", "rescue_was_back"], gap: ["rescue_gone", "rescue_gone"], now: ["rescue_there", "rescue_there"] };
 
@@ -68,6 +70,7 @@ export const RescueSection = (Base) =>
       const s = [...(this._choice?.sources || []), ...(this._sources?.sources || [])].find((x) => x.name === name);
       if (name.startsWith("backup:"))
         return s ? `${this.t("rescue_src_backup")}, ${dateOnly(s.at, this.lang)}, ${this._agentName(s.place)}` : this.t("rescue_src_backup");
+      if (name === INFLUX) return this.t("rescue_src_influx");
       return s?.kind === "corrupt" ? `${this.t("rescue_src_corrupt")}, ${dateOnly(s.at, this.lang)}` : name;
     }
 
@@ -129,7 +132,7 @@ export const RescueSection = (Base) =>
       if (!choice.sources.length) {
         this._dialog = {
           title: t("rescue_where"),
-          body: html`${line("mdi:magnify", t("rescue_no_source"))}<p class="muted">${t("rescue_no_source_hint")}</p>`,
+          body: html`${line("mdi:magnify", t("rescue_no_source"))}${choice.influx_away ? line("mdi:alert", t("rescue_no_influx"), "warn-text") : nothing}<p class="muted">${t("rescue_no_source_hint")}</p>`,
           cancel: t("window_close"),
           confirm: t("rescue_again"),
           action: () => this._pickRescue(),
@@ -139,7 +142,7 @@ export const RescueSection = (Base) =>
       this._dialog = this._rescueChoice(choice, again);
     }
 
-    _rescueChoice({ sources, free }, again) {
+    _rescueChoice({ sources, free, influx_away: away }, again) {
       const t = this.t;
       const size = (n) => bytes(n, this.lang);
       const backups = sources.filter((s) => s.kind === "backup");
@@ -156,6 +159,7 @@ export const RescueSection = (Base) =>
       const what = (s) =>
         s.kind === "file" ? `${s.name}, ${size(s.size)}`
         : s.kind === "corrupt" ? size(s.size)
+        : s.kind === "influx" ? ""
         : backups.length > 1 ? t("rescue_backups", { n: number(backups.length, this.lang) })
         : `${this._agentName(s.place)}, ${size(s.size)}`;
       const option = (way) => {
@@ -164,10 +168,12 @@ export const RescueSection = (Base) =>
             ${several
               ? html`<input type="radio" name="rescue-source" .checked=${s === pick} @change=${() => choose(s)} />`
               : html`<ha-icon icon=${ICONS[s.kind]}></ha-icon>`}
-            <span><span>${t(`rescue_src_${s.kind}`)}</span><span class="muted small">${what(s)}</span>${this._sourceReach(s)}</span></label>
+            <span><span>${t(`rescue_src_${s.kind}`)}</span>${what(s) ? html`<span class="muted small">${what(s)}</span>` : nothing}${this._sourceReach(s)}</span></label>
           ${s.kind === "backup" && s === pick ? this._backupChoice(s, backups, again, (b) => choose((backup = b)), (k) => (key = k)) : nothing}</div>`;
       };
       const room = () => {
+        // how much there is in InfluxDB is not always known
+        if (pick.kind === "influx" && !pick.need) return nothing;
         const tight = pick.need > free;
         return line(tight ? "mdi:alert" : "mdi:harddisk",
           pick.need ? t("rescue_room", { need: size(pick.need), free: size(free) }) : t("rescue_room_backup", { free: size(free) }),
@@ -181,7 +187,7 @@ export const RescueSection = (Base) =>
           ${several
             ? html`<fieldset class="move-pick rescue-sources"><legend class="sr-only">${t("rescue_where")}</legend>${ways.map(option)}</fieldset>`
             : html`<div class="rescue-sources">${option(ways[0])}</div>`}
-          <div class="rescue-sources">${["backup", "file"].filter((k) => !sources.some((s) => s.kind === k)).map(none)}</div>
+          <div class="rescue-sources">${["backup", "file"].filter((k) => !sources.some((s) => s.kind === k)).concat(away ? ["influx"] : []).map(none)}</div>
           ${room()}${line("mdi:clock-outline", t("rescue_takes"))}`,
         confirm: t("rescue_read"),
         action: () => this._readRescue(pick.name, pick.kind === "backup" ? key : ""),
@@ -310,10 +316,12 @@ export const RescueSection = (Base) =>
     _rescueWaiting(name, now) {
       const t = this.t;
       const percent = now ? Math.round(now.share * 100) : null;
-      const fetched = name.startsWith("backup:") && now?.step === "read";
+      const influx = name === INFLUX;
+      const fetched = (influx || name.startsWith("backup:")) && now?.step === "read";
+      const step = influx && now?.step === "fetch" ? "influx" : now?.step;
       return html`<p class="muted small" style="overflow-wrap:anywhere">${this._sourceName(name)}</p>
-        ${fetched ? line("mdi:check", t("rescue_fetched"), "ok") : nothing}
-        ${line("mdi:progress-clock", html`${t(now ? `rescue_step_${now.step}` : "rescue_takes")}${percent == null ? nothing : html` <b class="num" aria-hidden="true">${percent} %</b>`}`)}
+        ${fetched ? line("mdi:check", t(influx ? "rescue_fetched_influx" : "rescue_fetched"), "ok") : nothing}
+        ${line("mdi:progress-clock", html`${t(now ? `rescue_step_${step}` : "rescue_takes")}${percent == null ? nothing : html` <b class="num" aria-hidden="true">${percent} %</b>`}`)}
         <div class="progress rescue-progress" role="progressbar" aria-label=${t("rescue_reading")} aria-valuemin="0" aria-valuemax="100"
           aria-valuenow=${percent ?? nothing}><div style="width:${percent ?? 0}%"></div></div>
         <p class="muted small">${t("rescue_reading_close", { title: t("rescue_title") })}</p>`;

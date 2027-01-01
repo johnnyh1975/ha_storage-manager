@@ -13,7 +13,8 @@ connections:
     source: home_assistant
     purpose: >-
       Copies the long-term statistics to your InfluxDB, adds what it missed,
-      archives history you choose there, deletes values past the times you set
+      archives history you choose there, reads the copied statistics
+      back when you ask for lost ones, deletes values past the times you set
       there, and asks whether it answers, which version it is and how large.
       Sends the state of an entity that did not arrive once more, to learn why
       InfluxDB refuses it.
@@ -166,7 +167,7 @@ home_assistant_access:
       files to see where entities are used, and the files of AppDaemon,
       Node-RED, NetDaemon, pyscript, Predbat and EMHASS there and in /share;
       looks for old database files in the configuration folder, and reads
-      one, a damaged copy or the database in a backup when you ask for its
+      one, a damaged copy, the database in a backup or the copy in InfluxDB when you ask for its
       statistics (the hours wait in a file of its own until you confirm, at
       most an hour);
       writes its own settings, Undo files and the recorder package file.

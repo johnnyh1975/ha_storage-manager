@@ -55,10 +55,20 @@ from homeassistant.helpers.recorder import get_instance
 from sqlalchemy import column, table, text
 from sqlalchemy.orm import Session
 
-from . import database, rescue_backups, rescue_fit, rescue_sources, safety, salvage, undo
+from . import (
+    database,
+    rescue_backups,
+    rescue_fit,
+    rescue_influx,
+    rescue_sources,
+    safety,
+    salvage,
+    undo,
+)
 from . import usage as usage_mod
 from .const import CARRY_TS
 from .errors import raise_if_busy
+from .influx_client import InfluxError
 from .recorder_tasks import async_run_on_recorder
 from .statistics_age import DAYS_PER_MONTH, Status
 
@@ -92,7 +102,8 @@ class Waiting(TypedDict):
 
     reading: str | None
     read: str | None
-    # fetch: the database is taken out of a backup; read: its hours are read
+    # fetch: the database is taken out of a backup, or the hours out of InfluxDB;
+    # read: its hours are read
     step: str
     # how much of this step is done, 0 to 1
     share: float | None
@@ -332,6 +343,11 @@ def _now(session: Session) -> dict[str, Here]:
     return out
 
 
+def _misses_until(here: Here) -> float | None:
+    """The end of the last place where hours are missing; None: it has none yet to fit them to."""
+    return here["gaps"][-1][1] if here["gaps"] else here["first"]
+
+
 def _edges(
     session: Session, wanted: dict[int, list[tuple[float, float]]]
 ) -> dict[int, dict[float, rescue_fit.Edge]]:
@@ -416,6 +432,50 @@ def join(
     if (between := rescue_fit.counted(last, first, possible, falls)) is not None:
         use = between
     return base, last["sum"] - base + use - float(first["sum"])
+
+
+def one_total(rows: list[salvage.Hour], falls: bool) -> list[salvage.Hour]:
+    """Hours of a meter whose sum began anew in between, with one that runs on.
+
+    The copy in InfluxDB goes on when Home Assistant starts an empty database,
+    so the sums of several databases can stand behind one another there.
+    """
+    out: list[salvage.Hour] = []
+    start, shift = 0, 0.0
+    for at, (a, b) in enumerate(pairwise(rows), 1):
+        out.append({**a, "sum": a["sum"] + shift})
+        if _began_anew(a, b, falls):
+            first: First = {
+                "start_ts": b["start"],
+                "state": b["state"],
+                "sum": b["sum"],
+                "last_reset_ts": b["last_reset_ts"],
+                "most": _most([(r["start"], r["sum"]) for r in rows[at : at + FIRST_HOURS]]),
+            }
+            base, more = join(rows[start:at], first, falls)
+            start, shift = at, shift + base + more
+    return [*out, {**rows[-1], "sum": rows[-1]["sum"] + shift}] if rows else []
+
+
+def _run_on(work: Path, matches: list[Match], falls: set[str]) -> None:
+    """Join the sums of several databases in what was read (blocking)."""
+    for match in matches:
+        if match["sum"]:
+            rows = salvage.hours(work, match["old_id"])
+            joined = one_total(rows, match["statistic_id"] in falls)
+            salvage.change_sums(
+                work, match["old_id"], [b for a, b in zip(rows, joined, strict=True) if a != b]
+            )
+
+
+def _began_anew(a: salvage.Hour, b: salvage.Hour, falls: bool) -> bool:
+    """Whether the sum fell although the meter did not count backwards."""
+    step = b["sum"] - a["sum"]
+    if step >= 0 or rescue_fit.near(a["sum"], b["sum"]):
+        return False
+    if a["state"] is None or b["state"] is None or a["last_reset_ts"] != b["last_reset_ts"]:
+        return not falls
+    return not rescue_fit.near(a["sum"] + b["state"] - a["state"], b["sum"])
 
 
 def _read(work: Path, item: Match | Item) -> list[salvage.Hour]:
@@ -518,12 +578,16 @@ class Rescue:
         self._scan: Scan | None = None
         self._forget: CALLBACK_TYPE | None = None
         self._share: float | None = None
-        self._fetch: rescue_backups.Fetch | None = None
+        self._fetch: rescue_backups.Fetch | rescue_influx.Fetch | None = None
 
     # ---- reading ---------------------------------------------------------
 
     async def async_sources(self, *, backups: bool = False) -> rescue_sources.Sources:
-        """The files there are, the best one first; with the backups all locations are asked."""
+        """The files there are, the best one first.
+
+        With ``backups`` also what has to be asked for elsewhere: the backups of
+        all locations, and the copy in InfluxDB.
+        """
         hass = self._c.hass
         found = await hass.async_add_executor_job(
             rescue_sources.find, hass.config.config_dir, str(get_instance(hass).db_url or "")
@@ -531,10 +595,21 @@ class Rescue:
         begins = await database.async_read(hass, _begins)
         if backups:
             found += await rescue_backups.async_find(hass, begins)
+        away = False
+        if backups and (connection := await self._c.influx.async_connection()) is not None:
+            copied = self._c.store.data.influx
+            try:
+                copy = await rescue_influx.async_find(hass, connection, begins, copied)
+            except InfluxError as err:
+                _LOGGER.debug("InfluxDB: %s (%s)", err.key, err.detail)
+                away = True
+            else:
+                found += [copy] if copy is not None else []
         return {
             "sources": rescue_sources.ranked(found, begins),
             "begins": begins,
             "free": int(self._c.data["disk"]["free"]),
+            "influx_away": away,
         }
 
     def _now_reading(self) -> tuple[str, asyncio.Task[Preview]] | None:
@@ -591,10 +666,13 @@ class Rescue:
         hass = self._c.hass
         config_dir = hass.config.config_dir
         backup = name.startswith(rescue_backups.PREFIX)
-        known_sources = (await self.async_sources(backups=backup))["sources"]
-        copy = next((c for c in known_sources if c["name"] == name), None)
+        influx = name == rescue_influx.NAME
+        there = await self.async_sources(backups=backup or influx)
+        copy = next((c for c in there["sources"] if c["name"] == name), None)
         if copy is None:
-            raise HomeAssistantError("rescue_gone")
+            raise HomeAssistantError(
+                "rescue_influx" if influx and there["influx_away"] else "rescue_gone"
+            )
         if not (await self._c.async_schema())["ok"]:
             raise HomeAssistantError("schema_unknown")
         work = work_dir(config_dir) / f"{secrets.token_hex(8)}.db"
@@ -608,11 +686,18 @@ class Rescue:
         path = Path(config_dir) / name
         # names changed since then are followed
         seen = copy["at"] if copy["kind"] == "corrupt" else copy["until"] or copy["at"]
+        if influx:
+            # followed already, hour by hour (rescue_influx.py)
+            seen = time.time()
         readable = path
         try:
-            if backup:
+            if backup or influx:
                 readable = work.with_name(f"{work.stem}-source.db")
-                await self._async_fetch(copy, readable, key)
+                await (
+                    self._async_fetch_influx(readable, now)
+                    if influx
+                    else self._async_fetch(copy, readable, key)
+                )
             elif copy["kind"] == "file":
                 readable = await hass.async_add_executor_job(
                     rescue_sources.prepare, path, work, self._stop, safety.MIN_FREE
@@ -642,6 +727,8 @@ class Rescue:
         }
         meters = {i["metadata_id"] for i in matches if i["sum"]}
         try:
+            if influx:
+                await hass.async_add_executor_job(_run_on, work, matches, falls)
             places = await hass.async_add_executor_job(self._places, work, matches)
             edges = await database.async_read(
                 hass, lambda s: _edges(s, {m: g for m, g in places.items() if m in meters})
@@ -708,6 +795,26 @@ class Rescue:
             self._fetch = None
             self._share = None
 
+    async def _async_fetch_influx(self, target: Path, now: dict[str, Here]) -> None:
+        connection = await self._c.influx.async_connection()
+        if connection is None:
+            raise salvage.SalvageError("gone")
+        wanted = {
+            name: rescue_influx.Wanted(
+                here["unit"], here["has_sum"], here["mean_type"], _misses_until(here)
+            )
+            for name, here in now.items()
+        }
+        renamed = self._c.store.data.renamed
+        self._fetch = rescue_influx.Fetch(
+            self._c.hass, connection, wanted, renamed, self._stop, self._done
+        )
+        try:
+            await self._fetch.async_run(target, safety.MIN_FREE)
+        finally:
+            self._fetch = None
+            self._share = None
+
     def _done(self, share: float) -> None:
         """How far the reading is (called from its thread)."""
         self._share = share
@@ -764,18 +871,18 @@ class Rescue:
                 continue
             name = undo.follow(self._c.store.data.renamed, old_name, seen)
             here = now.get(name)
-            if here is None or name in taken:
+            if here is None:
                 left["missing"].append(old_name)
             elif (meta["has_sum"], meta["mean_type"]) != (here["has_sum"], here["mean_type"]) or (
                 rescue_fit.converter(meta["unit_of_measurement"], here["unit"]) is None
             ):
                 left["unit"].append(old_name)
-            elif here["first"] is None:
+            elif name in taken:
+                left["missing"].append(old_name)
+            elif (first := here["first"]) is None or (end := _misses_until(here)) is None:
                 left["new"].append(old_name)
             else:
                 taken.add(name)
-                # up to the last place where something is missing
-                end = here["gaps"][-1][1] if here["gaps"] else here["first"]
                 wanted[old_id] = (since(name), end, meta["has_sum"])
                 items.append(
                     {
@@ -785,7 +892,7 @@ class Rescue:
                         "unit": here["unit"],
                         "old_unit": meta["unit_of_measurement"],
                         "sum": here["has_sum"],
-                        "before": here["first"],
+                        "before": first,
                         "carry": here["carry"],
                         "gaps": here["gaps"],
                     }
@@ -828,10 +935,10 @@ class Rescue:
                 raise salvage.SalvageError("stopped")
             raw = _read(work, match)
             rows = salvage.without_spikes(raw) if match["sum"] and raw else raw
+            down = match["statistic_id"] in falls
             bad += len(raw) - len(rows)
             starts = [row["start"] for row in rows]
             head = rows[: bisect_left(starts, match["before"])]
-            down = match["statistic_id"] in falls
             if head:
                 item = _item(match, head)
                 first = firsts.get(match["metadata_id"])

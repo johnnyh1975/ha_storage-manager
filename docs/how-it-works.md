@@ -147,6 +147,8 @@ The Energy dashboard is named in the preview when it still uses the old statisti
 
 **Out of a backup** only the database is taken, as a temporary copy that is deleted after the reading. It needs as much free space as the database; when there is too little, it stops before writing anything. An encrypted backup is opened by Home Assistant's own code: first with the key Home Assistant has, and if that does not fit, with the one you type. That key is used for the reading only and is not stored. The backup is never changed.
 
+**Out of InfluxDB.** With the [copy of the long-term statistics](#long-term-data-in-influxdb) switched on before the loss, the lost hours are still there. Only the time in which hours are missing today is asked for, and nothing is written to InfluxDB. Each hour is taken with the unit and the name it had then, so a renamed entity gets its own hours back. When Home Assistant began anew more than once, the sums of a meter are joined there too. The live values Home Assistant's own integration sends are not used, only the hours of this copy.
+
 **Reading it.** Storage Manager reads the file in small pieces and skips only the pages that are broken. In tests with simulated damage a broken page cost only the rows on it. The file is only read, never changed. When a `-wal` file lies beside it, its newest hours are in there; then a temporary copy with both is read, which needs the size of the two as free space for a while. You can stop the reading at any time.
 
 **The preview** says how many hours come back for which statistics, what stays empty, what is lost, and what does not come back.

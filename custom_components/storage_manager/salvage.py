@@ -548,6 +548,21 @@ def _backed(a: Hour, b: Hour) -> bool | None:
     return bool(abs(read - counted) <= slack)
 
 
+def change_sums(work: Path, statistic: int, rows: list[Hour]) -> None:
+    """Keep other sums for some of the hours that ``collect`` copied."""
+    if not rows:
+        return
+    try:
+        with closing(sqlite3.connect(work)) as conn:
+            conn.executemany(
+                "UPDATE hours SET sum = ? WHERE m = ? AND start = ?",
+                [(row["sum"], statistic, row["start"]) for row in rows],
+            )
+            conn.commit()
+    except sqlite3.Error as err:
+        raise SalvageError("no_space", str(err)) from err
+
+
 def without_spikes(rows: list[Hour]) -> list[Hour]:
     """Leave out hours whose sum is a broken number, not consumption.
 
