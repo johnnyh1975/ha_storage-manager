@@ -48,24 +48,24 @@ class TimedRuns:
         if not self._c.database_ready:
             return  # nothing to purge in a database that is not there
         try:
-            await self._c.async_run_retention(include_drop=True, include_daily=False)
+            await self._c.retention.async_run_retention(include_drop=True, include_daily=False)
         except Exception as err:  # noqa: BLE001 - logged once an hour, the next hour tries again
             if not stopped_by_unload(err):  # a reload stopped it: no failure
                 _LOGGER.warning("Hourly retention run failed", exc_info=True)
 
     async def _daily(self, _now: datetime) -> None:
         # one failing step must not keep the others (the nightly run) from running
-        for step in (
-            self._c.async_sweep_statistics_off,
-            self._c.async_prune_undo,
+        for name, step in (
+            ("unused.async_sweep_statistics_off", self._c.unused.async_sweep_statistics_off),
+            ("undo_files.async_prune", self._c.undo_files.async_prune),
             # Home Assistant's own job while its number is raised: also without the nightly run
-            self._c.async_keep_standard,
+            ("standard_run.async_run", self._c.standard_run.async_run),
         ):
             try:
                 await step()
             except Exception as err:  # noqa: BLE001 - logged, the next step still runs
                 if not stopped_by_unload(err):  # a reload stopped it: no failure
-                    _LOGGER.warning("Daily step %s failed", step.__name__, exc_info=True)
+                    _LOGGER.warning("Daily step %s failed", name, exc_info=True)
         # every day: a new device under the id of a rule is known at the next start
         self._c.entity_refs.remember()
         # a reload meanwhile closed this instance: the new one runs tomorrow
@@ -85,7 +85,7 @@ class TimedRuns:
             return  # no connection: the daily step sweeps once there is one
         # statistics switched off before the restart: clear what was compiled since
         try:
-            await self._c.async_sweep_statistics_off()
+            await self._c.unused.async_sweep_statistics_off()
         except Exception as err:  # noqa: BLE001 - logged; the daily step tries again
             if not stopped_by_unload(err):  # a reload stopped it: no failure
                 _LOGGER.warning("Clearing switched-off statistics failed", exc_info=True)
@@ -94,13 +94,13 @@ class TimedRuns:
 
     async def _influx(self, now: datetime) -> None:
         try:
-            await self._c.async_influx_tick(now)
+            await self._c.influx.async_tick(now)
         except Exception:  # noqa: BLE001 - logged; the next hour tries again
             _LOGGER.warning("The hourly run for InfluxDB failed", exc_info=True)
 
     async def _influx_watch(self, _now: datetime) -> None:
         try:
-            await self._c.async_influx_watch()
+            await self._c.influx.async_watch()
         except Exception:  # noqa: BLE001 - logged; tried again soon
             _LOGGER.warning("Looking after InfluxDB failed", exc_info=True)
 
@@ -109,7 +109,7 @@ class TimedRuns:
 
     async def _small_backup(self, now: datetime) -> None:
         try:
-            made = await self._c.async_small_backup_tick(now)
+            made = await self._c.small_backups.async_tick(now)
         except Exception:  # noqa: BLE001 - logged once an hour, the next hour tries again
             _LOGGER.warning("Small backup failed", exc_info=True)
         else:

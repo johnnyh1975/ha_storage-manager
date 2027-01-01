@@ -91,7 +91,7 @@ class HealthService:
             external=self._c.external_backups(),
             auto=external_backups.auto_backup(self._c.hass),
             rotation=bool(self._c.options[CONF_BACKUP_ROTATION]) and not self._c.thinning.paused(),
-            small=await self._c.async_small_backups_status() if self._c.small_backups.on else None,
+            small=await self._c.small_backups.async_status() if self._c.small_backups.on else None,
             installed=[a["slug"] for a in (addons["items"] if addons else [])],
         )
         if health.mark_hidden(backup_checks, self._c.store.data.hidden_checks):

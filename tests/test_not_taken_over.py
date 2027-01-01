@@ -26,14 +26,14 @@ def _issue(hass: HomeAssistant) -> ir.IssueEntry | None:
 async def test_a_number_the_recorder_ignores_is_said(hass: HomeAssistant) -> None:
     """A year chosen, restarted, and the recorder still runs with 10 days."""
     coordinator = await _coordinator(hass)
-    assert coordinator.recorder_status()["not_taken_over"] is None
-    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    assert coordinator.recorder_settings.status()["not_taken_over"] is None
+    await coordinator.retention.async_apply_recorder_changes(retention={"sensor.keep": "365"})
     # only written: the restart is what is missing, and that is said already
-    assert coordinator.recorder_status()["not_taken_over"] is None
+    assert coordinator.recorder_settings.status()["not_taken_over"] is None
     assert _issue(hass) is None
 
     coordinator = await _start(hass, coordinator, 10)
-    assert coordinator.recorder_status()["not_taken_over"] == {
+    assert coordinator.recorder_settings.status()["not_taken_over"] == {
         "days": {"wanted": 365, "running": 10}
     }
     issue = _issue(hass)
@@ -50,42 +50,44 @@ async def test_a_number_the_recorder_ignores_is_said(hass: HomeAssistant) -> Non
 async def test_the_message_goes_once_it_is_in_force(hass: HomeAssistant) -> None:
     """The next start with the number wanted ends the message."""
     coordinator = await _coordinator(hass)
-    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    await coordinator.retention.async_apply_recorder_changes(retention={"sensor.keep": "365"})
     coordinator = await _start(hass, coordinator, 10)
     assert _issue(hass) is not None
 
     coordinator = await _start(hass, coordinator, 365)
-    assert coordinator.recorder_status()["not_taken_over"] is None
+    assert coordinator.recorder_settings.status()["not_taken_over"] is None
     assert _issue(hass) is None
 
 
 async def test_an_exclusion_that_is_still_recorded(hass: HomeAssistant) -> None:
     """An excluded entity the recorder's filter lets through; one gone from it is fine."""
     coordinator = await _coordinator(hass)
-    await coordinator.async_apply_recorder_changes(excluded={"sensor.a": True, "sensor.b": True})
+    await coordinator.retention.async_apply_recorder_changes(
+        excluded={"sensor.a": True, "sensor.b": True}
+    )
     coordinator = await _start(hass, coordinator, 10)
     instance = get_instance(hass)
     with patch.object(instance, "entity_filter", None):
-        assert coordinator.recorder_status()["not_taken_over"] == {"entities": 2}
+        assert coordinator.recorder_settings.status()["not_taken_over"] == {"entities": 2}
     with patch.object(instance, "entity_filter", lambda e: e == "sensor.b"):
-        assert coordinator.recorder_status()["not_taken_over"] == {"entities": 1}
+        assert coordinator.recorder_settings.status()["not_taken_over"] == {"entities": 1}
         # included by name in the user's own YAML: recorded on purpose
         coordinator.yaml_filters = {"include": {"entities": ["sensor.b"]}}
-        assert coordinator.recorder_status()["not_taken_over"] is None
+        assert coordinator.recorder_settings.status()["not_taken_over"] is None
     with patch.object(instance, "entity_filter", lambda _e: False):
-        assert coordinator.recorder_status()["not_taken_over"] is None
+        assert coordinator.recorder_settings.status()["not_taken_over"] is None
 
 
 async def test_an_own_line_makes_home_assistant_skip_the_file(hass: HomeAssistant) -> None:
     """The same key twice: the exclusions of the file are gone as well, until the next restart."""
     coordinator = await _coordinator(hass)
-    await coordinator.async_apply_recorder_changes(
+    await coordinator.retention.async_apply_recorder_changes(
         retention={"sensor.keep": "365"}, excluded={"sensor.a": True}
     )
     _write_config(hass, _yaml(40))
     with patch.object(get_instance(hass), "entity_filter", None):
         coordinator = await _start(hass, coordinator, 40)
-        status = coordinator.recorder_status()
+        status = coordinator.recorder_settings.status()
         assert status["not_taken_over"] == {
             "days": {"wanted": 365, "running": 40},
             "entities": 1,
@@ -94,7 +96,7 @@ async def test_an_own_line_makes_home_assistant_skip_the_file(hass: HomeAssistan
         assert status["restart_required"] is True
     with patch.object(get_instance(hass), "entity_filter", lambda _e: False):
         coordinator = await _start(hass, coordinator, 40)
-        assert coordinator.recorder_status()["not_taken_over"] is None
+        assert coordinator.recorder_settings.status()["not_taken_over"] is None
 
 
 @pytest.mark.parametrize("block", [{}, {"exclude": {"domains": ["sun"]}}, {"commit_interval": 5}])
@@ -119,20 +121,20 @@ async def test_a_missing_package_file_is_said_and_written_again(
 ) -> None:
     """Deleted, or not in the restored backup: no endless "restart required" over an empty file."""
     coordinator = await _coordinator(hass)
-    await coordinator.async_apply_settings(settings={"purge_keep_days": 60})
-    await coordinator.async_apply_recorder_changes(
+    await coordinator.recorder_settings.async_apply(settings={"purge_keep_days": 60})
+    await coordinator.retention.async_apply_recorder_changes(
         retention={"sensor.keep": "365"}, excluded={"sensor.a": True}
     )
     with patch.object(get_instance(hass), "entity_filter", lambda _e: False):
         coordinator = await _start(hass, coordinator, 365)
-        assert coordinator.recorder_status()["not_taken_over"] is None
+        assert coordinator.recorder_settings.status()["not_taken_over"] is None
     file = coordinator.packages.file
     assert file is not None
     file.unlink()
     if not line:
         _write_config(hass, "")
     coordinator = await _start(hass, coordinator, 10)
-    status = coordinator.recorder_status()
+    status = coordinator.recorder_settings.status()
     assert status["not_taken_over"]["days"] == {"wanted": 365, "running": 10}
     assert _issue(hass) is not None
     if not line:
@@ -145,9 +147,9 @@ async def test_a_missing_package_file_is_said_and_written_again(
     assert status["restart_required"] is True
     with patch.object(get_instance(hass), "entity_filter", lambda _e: False):
         coordinator = await _start(hass, coordinator, 365)
-        assert coordinator.recorder_status()["not_taken_over"] is None
-        assert coordinator.recorder_status()["restart_required"] is False
-        assert coordinator.standard_days() == 60
+        assert coordinator.recorder_settings.status()["not_taken_over"] is None
+        assert coordinator.recorder_settings.status()["restart_required"] is False
+        assert coordinator.rules.standard() == 60
 
 
 async def test_a_recorder_without_a_filter_attribute(hass: HomeAssistant) -> None:
@@ -174,18 +176,20 @@ def test_one_value_without_a_list() -> None:
 async def test_the_packages_line_is_gone_for_one_start(hass: HomeAssistant) -> None:
     """Back again the same day: 60 days stay the standard, and what was chosen meanwhile holds."""
     coordinator = await _coordinator(hass)
-    await coordinator.async_apply_settings(settings={"purge_keep_days": 60})
-    await coordinator.async_apply_recorder_changes(
+    await coordinator.recorder_settings.async_apply(settings={"purge_keep_days": 60})
+    await coordinator.retention.async_apply_recorder_changes(
         retention={"sensor.keep": "365"}, excluded={"sensor.a": True, "sensor.b": True}
     )
     coordinator = await _start(hass, coordinator, 365)
     _write_config(hass, "")
     coordinator = await _start(hass, coordinator, 10)
     assert coordinator.store.data.standard_days == 60
-    await coordinator.async_apply_recorder_changes(excluded={"sensor.a": False, "sensor.c": True})
+    await coordinator.retention.async_apply_recorder_changes(
+        excluded={"sensor.a": False, "sensor.c": True}
+    )
     _write_config(hass, PACKAGES_YAML)
     coordinator = await _start(hass, coordinator, 365)
-    assert coordinator.standard_days() == 60
+    assert coordinator.rules.standard() == 60
     assert coordinator.store.data.settings == {"purge_keep_days": 60}
     assert _block(hass)["exclude"]["entities"] == ["sensor.b", "sensor.c"]
     assert _block(hass)["purge_keep_days"] == 365
@@ -194,7 +198,7 @@ async def test_the_packages_line_is_gone_for_one_start(hass: HomeAssistant) -> N
 async def test_a_file_that_cannot_be_read_is_left_alone(hass: HomeAssistant) -> None:
     """Edited by hand into something with a tag: not taken for a missing file."""
     coordinator = await _coordinator(hass)
-    await coordinator.async_apply_settings(settings={"purge_keep_days": 60})
+    await coordinator.recorder_settings.async_apply(settings={"purge_keep_days": 60})
     file = coordinator.packages.file
     assert file is not None
     file.write_text("recorder:\n  db_url: !secret url\n")
@@ -208,16 +212,16 @@ async def test_the_step_named_without_the_packages_line(
 ) -> None:
     """Followed, then one more choice before the restart: the panel's 60 days stay."""
     coordinator = await _coordinator(hass)
-    await coordinator.async_apply_settings(settings={"purge_keep_days": 60})
+    await coordinator.recorder_settings.async_apply(settings={"purge_keep_days": 60})
     if chosen_before:
-        await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+        await coordinator.retention.async_apply_recorder_changes(retention={"sensor.keep": "365"})
     _write_config(hass, "")
     coordinator = await _start(hass, coordinator, 10)
     _write_config(hass, "recorder:\n  purge_keep_days: 365\n")
-    await coordinator.async_apply_recorder_changes(retention={"sensor.b": "365"})
+    await coordinator.retention.async_apply_recorder_changes(retention={"sensor.b": "365"})
     coordinator = await _start(hass, coordinator, 10)  # only reloaded
     coordinator = await _start(hass, coordinator, 365)
-    assert coordinator.standard_days() == 60
+    assert coordinator.rules.standard() == 60
 
 
 @pytest.mark.parametrize("config", ["recorder:\n  purge_keep_days: 60\n", ""])
@@ -225,7 +229,7 @@ async def test_the_users_own_raised_number_is_lost(hass: HomeAssistant, config: 
     """An older configuration.yaml restored, or the line deleted: said before the first night."""
     get_instance(hass).keep_days = 60
     coordinator = await _coordinator(hass, _yaml(60))
-    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    await coordinator.retention.async_apply_recorder_changes(retention={"sensor.keep": "365"})
     _write_config(hass, _yaml(365))
     coordinator = await _start(hass, coordinator, 365)
     assert _issue(hass) is None
@@ -233,22 +237,22 @@ async def test_the_users_own_raised_number_is_lost(hass: HomeAssistant, config: 
     running = 60 if config else 10
     coordinator = await _start(hass, coordinator, running)
     expected = {"days": {"wanted": 365, "running": running}}
-    assert coordinator.recorder_status()["not_taken_over"] == expected
+    assert coordinator.recorder_settings.status()["not_taken_over"] == expected
     assert _issue(hass) is not None
     if config:
         # a second restart the same day does not make it right
         coordinator = await _start(hass, coordinator, running)
-        assert coordinator.recorder_status()["not_taken_over"] == expected
+        assert coordinator.recorder_settings.status()["not_taken_over"] == expected
         assert _issue(hass) is not None
     else:
         # without a line of the user's own the package file carries the number again
         assert _block(hass)["purge_keep_days"] == 365
         coordinator = await _start(hass, coordinator, 365)
-        assert coordinator.recorder_status()["not_taken_over"] is None
+        assert coordinator.recorder_settings.status()["not_taken_over"] is None
         assert _issue(hass) is None
     # nobody needs the higher number any more: nothing to say
-    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "default"})
-    assert coordinator.recorder_status()["not_taken_over"] is None
+    await coordinator.retention.async_apply_recorder_changes(retention={"sensor.keep": "default"})
+    assert coordinator.recorder_settings.status()["not_taken_over"] is None
 
 
 async def test_a_lower_number_nobody_misses_is_no_warning(hass: HomeAssistant) -> None:
@@ -259,5 +263,5 @@ async def test_a_lower_number_nobody_misses_is_no_warning(hass: HomeAssistant) -
     _write_config(hass, _yaml(10))
     coordinator = await _start(hass, coordinator, 10)
     assert coordinator.store.data.ran_with == 10
-    await coordinator.async_apply_recorder_changes(retention={"sensor.keep": "365"})
-    assert coordinator.recorder_status()["not_taken_over"] is None
+    await coordinator.retention.async_apply_recorder_changes(retention={"sensor.keep": "365"})
+    assert coordinator.recorder_settings.status()["not_taken_over"] is None

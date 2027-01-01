@@ -74,7 +74,7 @@ async def c(hass: HomeAssistant, server: FakeInflux):
         copy=False, url=server.url, verify_ssl=True, database="ha", **signed
     )
     await hass.async_block_till_done(wait_background_tasks=True)
-    await coordinator.async_influx_status()
+    await coordinator.influx.async_status()
     return coordinator
 
 
@@ -112,7 +112,7 @@ async def _statistics(c, statistic_id: str, days: float) -> None:
 
 
 async def _set(c, change: dict[str, Any], **more: Any) -> dict[str, Any]:
-    return await c.async_influx_keep(change, dry_run=False, final=more.get("final", False))
+    return await c.influx.async_keep(change, dry_run=False, final=more.get("final", False))
 
 
 async def test_preview_confirm_and_undo(
@@ -159,7 +159,7 @@ async def test_preview_confirm_and_undo(
     assert c.store.data.influx["keep"] is None
     assert entry["details"]["undone"]
     # a second time changes nothing
-    await c.async_undo(undo_id)
+    await c.undo.async_undo(undo_id)
     assert server.points() == before
 
 
@@ -169,9 +169,9 @@ async def test_exceptions(server: FakeInflux, c) -> None:
     assert len(_ages(server, "power")) == 5
     assert _ages(server, "meter") == [1, 10, 100]
     assert _ages(server, "hall") == [1]
-    looked = await c.async_influx_keep({"own": {"sensor.meter": 1095}}, dry_run=True, final=False)
+    looked = await c.influx.async_keep({"own": {"sensor.meter": 1095}}, dry_run=True, final=False)
     assert looked["points"] == 0
-    looked = await c.async_influx_keep({"own": {"sensor.power": None}}, dry_run=True, final=False)
+    looked = await c.influx.async_keep({"own": {"sensor.power": None}}, dry_run=True, final=False)
     assert (looked["points"], looked["names"]) == (2, ["sensor.power"])
     await _set(c, {"own": {"sensor.power": 30}})
     assert _ages(server, "power") == [1, 10]
@@ -239,7 +239,7 @@ async def test_cut_short_goes_on_at_night(server: FakeInflux, c) -> None:
 async def test_without_a_way_back(server: FakeInflux, c, hass: HomeAssistant) -> None:
     """Too much to save, or no Undo wanted: only with a confirmation of its own."""
     with patch.object(undo, "MAX_ROWS", 3):
-        looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+        looked = await c.influx.async_keep({"default": 365}, dry_run=True, final=False)
         assert looked["no_undo"] == "too_many"
         with pytest.raises(InfluxError, match="no_undo"):
             await _set(c, {"default": 365})
@@ -267,7 +267,7 @@ async def test_a_copy_that_fails_changes_nothing(server: FakeInflux, c) -> None:
     assert said["keep"]["default"] is None
     # it is known now: said before the next try, not after it
     with patch.object(type(c.influx.keep), "_async_room", return_value=500):
-        looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+        looked = await c.influx.async_keep({"default": 365}, dry_run=True, final=False)
         assert looked["no_undo"] == "full"
         with pytest.raises(InfluxError, match="no_undo"):
             await _set(c, {"default": 365})
@@ -299,7 +299,7 @@ async def test_one_at_a_time(server: FakeInflux, c) -> None:
     undo_id = c.store.data.history[-1]["details"]["undo"]["id"]
     async with keep._lock:
         with pytest.raises(HomeAssistantError, match="running"):
-            await c.async_undo(undo_id)
+            await c.undo.async_undo(undo_id)
         asked = len(server.queries)
         await keep.async_tick(5)
         assert len(server.queries) == asked
@@ -312,10 +312,10 @@ async def test_undo_leaves_a_later_choice(server: FakeInflux, c) -> None:
     await _set(c, {"default": 730})
     server.broken["/write"] = (503, "")
     with pytest.raises(InfluxError):
-        await c.async_undo(undo_id)
+        await c.undo.async_undo(undo_id)
     assert c.store.data.history[-1]["details"]["failed"] == "unreachable"
     server.broken.clear()
-    await c.async_undo(undo_id)
+    await c.undo.async_undo(undo_id)
     data = c.store.data.influx
     assert (data["keep"], data["keep_own"]) == (730, {})
     with patch.object(influx_keep.time, "time", return_value=time.time() + DAY):
@@ -332,7 +332,7 @@ async def test_damaged_and_foreign_files(server: FakeInflux, c, hass: HomeAssist
         patch.object(influx_points, "FORMAT", 9),
         pytest.raises(HomeAssistantError, match="undo_format"),
     ):
-        await c.async_undo_preview(undo_id)
+        await c.undo.async_preview(undo_id)
     # a version that knows nothing of InfluxDB refuses it as well
     with pytest.raises(undo.UndoError, match="format"):
         undo.read_header(path)
@@ -341,13 +341,13 @@ async def test_damaged_and_foreign_files(server: FakeInflux, c, hass: HomeAssist
         patch.object(c.influx.keep, "_target", return_value=other),
         pytest.raises(InfluxError, match="other_database"),
     ):
-        await c.async_undo_preview(undo_id)
+        await c.undo.async_preview(undo_id)
     whole = undo.read_lines(path)
     lines = list(whole)
     with influx_points._open(path) as out:
         influx_points._put(out, lines[:-2])
     with pytest.raises(HomeAssistantError, match="undo_incomplete"):
-        await c.async_undo_preview(undo_id)
+        await c.undo.async_preview(undo_id)
     path.unlink()
     with pytest.raises(undo.UndoError, match="missing"):
         influx_points.describe(path)
@@ -358,20 +358,20 @@ async def test_another_database_waits(server: FakeInflux, c) -> None:
     await _set(c, {"default": 1825})
     data = c.store.data.influx
     data["keep_target"], data["keep"] = "elsewhere", 30
-    assert (await c.async_influx_status())["keep"]["paused"]
+    assert (await c.influx.async_status())["keep"]["paused"]
     await c.influx.keep.async_tick(5)
     assert len(_ages(server, "power")) == 5
-    looked = await c.async_influx_keep({}, dry_run=True, final=False)
+    looked = await c.influx.async_keep({}, dry_run=True, final=False)
     assert looked["points"] == 9
     await _set(c, {})
-    assert not (await c.async_influx_status())["keep"]["paused"]
+    assert not (await c.influx.async_status())["keep"]["paused"]
     assert _ages(server, "power") == [1, 10]
 
 
 async def test_where_nothing_can_be_deleted(server: FakeInflux, c) -> None:
     """Version 3 cannot delete values, and without a connection there is nothing to do."""
     with patch.object(InfluxClient, "async_version", return_value="3.12.4"):
-        assert not (await c.async_influx_status())["keep"]["possible"]
+        assert not (await c.influx.async_status())["keep"]["possible"]
         with pytest.raises(InfluxError, match="no_delete"):
             await _set(c, {"default": 30})
     with (
@@ -397,7 +397,7 @@ async def test_pages(server: FakeInflux, c) -> None:
         await _set(c, {"default": 7})
         undo_id = c.store.data.history[-1]["details"]["undo"]["id"]
         assert _ages(server, "meter") == [1]
-        await c.async_undo(undo_id)
+        await c.undo.async_undo(undo_id)
     assert server.points() == before
 
 
@@ -406,17 +406,17 @@ async def test_statistics_with_a_limit_do_not_cover(server: FakeInflux, c) -> No
     await _statistics(c, "sensor.meter", 1001)
     await _statistics(c, "sensor.power", 1001)
     c.store.data.stats_keep_months = 6
-    looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+    looked = await c.influx.async_keep({"default": 365}, dry_run=True, final=False)
     assert looked["uncovered"] == 3
     assert not looked["copied"]
     # a copy that is only switched on holds nothing yet, one with an error not all
     influx = c.store.data.influx
     for state in ({"copy": True}, {"checked_at": 5.0, "error": "unreachable"}):
         influx.update(state)
-        looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+        looked = await c.influx.async_keep({"default": 365}, dry_run=True, final=False)
         assert (looked["copied"], looked["uncovered"]) == (False, 3)
     influx["error"] = None
-    looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+    looked = await c.influx.async_keep({"default": 365}, dry_run=True, final=False)
     assert looked["copied"] and looked["uncovered_names"] == ["light.hall"]
 
 
@@ -464,7 +464,7 @@ async def test_what_someone_condensed_stays(server: FakeInflux, c) -> None:
         ("s", f"W,domain=sensor,entity_id=mixed,source=home value=5 {old + 1}"),
     ]
     server.lines += condensed
-    looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+    looked = await c.influx.async_keep({"default": 365}, dry_run=True, final=False)
     assert looked["points"] == 6
     assert looked["foreign"] == ["W: sensor.mixed", "W_1h", "daily"]
     await _set(c, {"default": 365})
@@ -484,7 +484,7 @@ async def test_other_retention_policies(server: FakeInflux, c, takes_policy: boo
         assert _ages(server, "power") == [1, 10, 100]
     else:
         with pytest.raises(InfluxError, match="policies"):
-            await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+            await c.influx.async_keep({"default": 365}, dry_run=True, final=False)
         with pytest.raises(InfluxError, match="policies"):
             await _set(c, {"default": 365})
         assert len(_ages(server, "power")) == 5
@@ -502,19 +502,19 @@ async def test_lines_that_cannot_be_read(server: FakeInflux, c, hass: HomeAssist
     data["keep_open"] = {"only": None}
     _config(hass, "influxdb:\n  tags: {source: !secret gone}\n")
     with pytest.raises(InfluxError, match="unreadable"):
-        await c.async_influx_keep({"default": 90}, dry_run=True, final=False)
+        await c.influx.async_keep({"default": 90}, dry_run=True, final=False)
     await c.influx.keep.async_tick(5)
     assert data["keep_last"]["error"] == "unreadable"
     assert len(_ages(server, "power", "cabin")) == 5
-    assert not (await c.async_influx_status())["keep"]["paused"]
+    assert not (await c.influx.async_status())["keep"]["paused"]
     # other tags than those it was confirmed with: asked again
     _config(hass, "influxdb: {}\n")
     await c.influx.keep.async_tick(5)
     assert len(_ages(server, "power", "cabin")) == 5
-    assert (await c.async_influx_status())["keep"]["paused"]
+    assert (await c.influx.async_status())["keep"]["paused"]
     # one entity alone would confirm the times of all others with it
     with pytest.raises(InfluxError, match="paused"):
-        await c.async_influx_keep({"own": {"light.hall": 0}}, dry_run=True, final=False)
+        await c.influx.async_keep({"own": {"light.hall": 0}}, dry_run=True, final=False)
 
 
 async def test_one_entity_while_a_run_is_open(server: FakeInflux, c) -> None:
@@ -524,16 +524,16 @@ async def test_one_entity_while_a_run_is_open(server: FakeInflux, c) -> None:
     server.lines.append(
         ("s", f"W,domain=sensor,entity_id=power,source=home value=5 {int(time.time()) - 900 * DAY}")
     )
-    looked = await c.async_influx_keep({"own": {"light.hall": 0}}, dry_run=True, final=False)
+    looked = await c.influx.async_keep({"own": {"light.hall": 0}}, dry_run=True, final=False)
     assert looked["all"] and looked["names"] == ["sensor.power"]
 
 
 async def test_nothing_to_delete_yet(server: FakeInflux, c) -> None:
     """A shorter time deletes every night from now on: said also when nothing goes today."""
-    looked = await c.async_influx_keep({"default": 1825}, dry_run=True, final=False)
+    looked = await c.influx.async_keep({"default": 1825}, dry_run=True, final=False)
     assert looked["points"] == 0 and looked["shorter"]
     await _set(c, {"default": 1825})
-    looked = await c.async_influx_keep({"default": None}, dry_run=True, final=False)
+    looked = await c.influx.async_keep({"default": None}, dry_run=True, final=False)
     assert not looked["shorter"]
 
 
@@ -560,7 +560,7 @@ async def test_undo_after_a_rename(server: FakeInflux, c) -> None:
     undo_id = c.store.data.history[-1]["details"]["undo"]["id"]
     c.store.data.renamed.append(["sensor.power", "sensor.power2", time.time() + 1])
     c.influx.follow_rename("sensor.power", "sensor.power2")
-    await c.async_undo(undo_id)
+    await c.undo.async_undo(undo_id)
     data = c.store.data.influx
     assert data["keep_own"] == {}
     data.update(keep=30, keep_at=time.time())
@@ -584,7 +584,7 @@ async def test_a_clock_that_is_wrong(server: FakeInflux, c) -> None:
     with patch.object(influx_keep.time, "time", return_value=later):
         await c.influx.keep.async_tick(9)
     assert _ages(server, "power") == [1, 10, 100]
-    assert (await c.async_influx_status())["keep"]["paused"]
+    assert (await c.influx.async_status())["keep"]["paused"]
 
 
 async def test_an_answer_of_another_shape(server: FakeInflux, c) -> None:
@@ -640,7 +640,7 @@ async def test_what_is_deleted_is_what_was_counted(server: FakeInflux, c) -> Non
         ("s", f"W,domain=sensor,entity_id=there,site=cabin value=5 {old}"),
     ]
     server.lines += stays
-    looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+    looked = await c.influx.async_keep({"default": 365}, dry_run=True, final=False)
     assert looked["points"] == 6 and looked["foreign"] == ["W (site)"]
     await _set(c, {"default": 365})
     assert c.store.data.influx["keep_last"]["error"] is None
@@ -668,11 +668,11 @@ async def test_a_name_that_leads_elsewhere(server: FakeInflux, c) -> None:
         pytest.skip("only version 2 has such mappings")
     server.mapped["ha"] = "old"
     with pytest.raises(InfluxError, match="bucket"):
-        await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+        await c.influx.async_keep({"default": 365}, dry_run=True, final=False)
     server.mapped.clear()
     server.broken["/api/v2/dbrps"] = (200, "{}")
     with pytest.raises(InfluxError, match="bucket"):
-        await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+        await c.influx.async_keep({"default": 365}, dry_run=True, final=False)
     assert len(_ages(server, "power")) == 5
 
 
@@ -690,11 +690,11 @@ async def test_a_pause_ends_with_the_confirmation(server: FakeInflux, c) -> None
     data = c.store.data.influx
     data["keep_at"] -= 60 * DAY
     await c.influx.keep.async_tick(5)
-    assert (await c.async_influx_status())["keep"]["paused"]
+    assert (await c.influx.async_status())["keep"]["paused"]
     await _set(c, {"default": 365})
     assert time.time() - data["keep_at"] < DAY
     await c.influx.keep.async_tick(5)
-    assert not (await c.async_influx_status())["keep"]["paused"]
+    assert not (await c.influx.async_status())["keep"]["paused"]
 
 
 async def test_the_activity_says_what_failed(server: FakeInflux, c) -> None:
@@ -712,7 +712,7 @@ async def test_while_the_server_is_away(server: FakeInflux, c) -> None:
     """The times are still shown, and that nothing can be changed now."""
     await _set(c, {"default": 365})
     server.broken["/ping"] = (502, "")
-    keep = (await c.async_influx_status())["keep"]
+    keep = (await c.influx.async_status())["keep"]
     assert keep["away"] and keep["possible"] and keep["default"] == 365
 
 
@@ -743,7 +743,7 @@ async def test_numbers_and_texts_of_one_entity(server: FakeInflux, c) -> None:
     head = "W,domain=sensor,entity_id=level,source=home"
     server.lines += [("s", f"{head} value={n} {old + n}") for n in range(5)]
     server.lines += [("s", f'{head} state="low" {old + 10 + n}') for n in range(4)]
-    looked = await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+    looked = await c.influx.async_keep({"default": 365}, dry_run=True, final=False)
     assert looked["points"] == 6 + 9
     said = await _set(c, {"default": 365})
     assert said["keep"]["last"]["points"] == 15 and not _ages(server, "level")
@@ -859,5 +859,5 @@ async def test_the_fields_are_asked_for_at_once(server: FakeInflux, c) -> None:
         return await real(self, query, **more)
 
     with patch.object(InfluxClient, "async_query", noted):
-        await c.async_influx_keep({"default": 365}, dry_run=True, final=False)
+        await c.influx.async_keep({"default": 365}, dry_run=True, final=False)
     assert [q for q in asked if q.startswith("SHOW FIELD KEYS")] == ["SHOW FIELD KEYS"]

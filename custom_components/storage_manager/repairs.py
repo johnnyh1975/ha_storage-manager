@@ -205,7 +205,7 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_SCHEMA)
 
-    if coordinator.thinning_paused():
+    if coordinator.thinning.paused():
         # from 1.x with the rotation on: nightly thinning waits for a yes
         ir.async_create_issue(
             hass,
@@ -470,9 +470,9 @@ class CleanupRepairFlow(RepairsFlow):
         coordinator = _coordinator(self.hass)
         if coordinator is None:
             return self.async_abort(reason="not_loaded")
-        self._targets = coordinator.safe_targets()
+        self._targets = coordinator.safety.safe_targets()
         try:
-            self._preview = await coordinator.async_preview(self._targets)
+            self._preview = await coordinator.cleanup.async_preview(self._targets)
         except HomeAssistantError as err:
             return _failed(self, err)
         return await self.async_step_confirm()
@@ -493,7 +493,9 @@ class CleanupRepairFlow(RepairsFlow):
             try:
                 # only what this form summed up: a backup or a file that came
                 # since waits for the next time
-                await coordinator.async_clean(self._targets, plan_id=self._preview.get("plan_id"))
+                await coordinator.cleanup.async_clean(
+                    self._targets, plan_id=self._preview.get("plan_id")
+                )
             except HomeAssistantError as err:
                 if str(err) != "plan_expired":
                     return _failed(self, err)
@@ -535,7 +537,7 @@ class RestartRepairFlow(AskFirstFlow):
                 return _failed(self, err)
             return self.async_create_entry(data={})
         coordinator = _coordinator(self.hass)
-        pending = coordinator.recorder_status()["pending_restart"] if coordinator else []
+        pending = coordinator.recorder_settings.status()["pending_restart"] if coordinator else []
         count = recorder_config.change_count(pending)
         return self.async_show_form(step_id="init", description_placeholders={"count": str(count)})
 
@@ -600,7 +602,7 @@ class ThinningRepairFlow(AskFirstFlow):
                 entry, options={**entry.options, CONF_NIGHTLY_THINNING: True}
             )
             return self.async_create_entry(data={})
-        plan = coordinator.thinning_preview({})
+        plan = coordinator.thinning.preview({})
         return self.async_show_form(
             step_id="init",
             description_placeholders={
@@ -628,7 +630,7 @@ class PackagesRepairFlow(AskFirstFlow):
                 try:
                     await coordinator.async_look_at_package()
                     if coordinator.packages.available:
-                        await coordinator.async_apply_recorder_changes(purge_now=False)
+                        await coordinator.retention.async_apply_recorder_changes(purge_now=False)
                         return self.async_create_entry(data={})
                 except (HomeAssistantError, OSError) as err:
                     return _failed(self, HomeAssistantError(str(err)))
@@ -657,7 +659,7 @@ class PostDisableRepairFlow(AskFirstFlow):
             return self.async_abort(reason="watch_gone")
         if user_input is not None:
             try:
-                await coordinator.async_watch_enable(self._watch_id)
+                await coordinator.dead.async_enable_watched(self._watch_id)
             except HomeAssistantError as err:
                 return _failed(self, err)
             return self.async_create_entry(data={})

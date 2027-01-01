@@ -154,8 +154,8 @@ async def _tier_three_with_neighbours(hass: HomeAssistant):
     x = home["loose"]
     await _record(hass, x)
     await coordinator.async_run_analysis()
-    coordinator.set_tier(home["power"], "7")
-    coordinator.set_tier(home["energy"], "7")
+    coordinator.tiers.set_tier(home["power"], "7")
+    coordinator.tiers.set_tier(home["energy"], "7")
     await _own_tier_change(coordinator, x, "3", "ab2")
     return coordinator, x
 
@@ -179,7 +179,7 @@ async def test_a_failed_restore_checks_again_for_a_rule_set_meanwhile(hass: Home
         patch.object(coordinator, "schedule_reanalysis"),
         pytest.raises(RuntimeError),
     ):
-        await coordinator.async_undo("ab2")
+        await coordinator.undo.async_undo("ab2")
     assert await _purged_keep(coordinator, x) == [3]
 
 
@@ -202,10 +202,10 @@ async def test_a_damaged_tier_neither_crashes_the_check_nor_goes_back(
 ) -> None:
     """A damaged old tier in a note: the start's check and the apply skip it."""
     coordinator = (await setup_entry(hass)).runtime_data
-    coordinator.set_tier("sensor.a", "drop")
+    coordinator.tiers.set_tier("sensor.a", "drop")
     back = {"retention": {"sensor.a": [old, "drop"]}, "group_rules": {"integration:x": [old, "1"]}}
     await coordinator.undo.async_settings_after_cut(back)
-    assert coordinator.tier_of("sensor.a") == "drop"
+    assert coordinator.rules.tier_of("sensor.a") == "drop"
 
 
 async def test_a_dashboard_still_protects_in_the_undo_check(hass: HomeAssistant) -> None:
@@ -235,7 +235,7 @@ async def test_a_dashboard_still_protects_in_the_undo_check(hass: HomeAssistant)
     )
     assert (kept, again) == (0, 0)
     await _undo_settings_only(coordinator, "ab1")
-    assert coordinator.tier_of(x) == "default"
+    assert coordinator.rules.tier_of(x) == "default"
     assert await _purged_keep(coordinator, x) == []
 
 
@@ -337,7 +337,7 @@ async def test_a_stop_during_the_tails_check_puts_the_settings_back(hass: HomeAs
     ):
         await _undo_settings_only(coordinator, "ab1")
     assert calls == 2
-    assert coordinator.tier_of(x) != "1"
+    assert coordinator.rules.tier_of(x) != "1"
 
 
 async def test_a_damaged_old_value_of_a_rule_with_members_is_skipped(hass: HomeAssistant) -> None:
@@ -406,9 +406,9 @@ async def test_a_failing_check_after_a_failed_restore_still_puts_the_settings_ba
         patch.object(coordinator, "schedule_reanalysis"),
         pytest.raises((OSError, asyncio.CancelledError)),
     ):
-        await coordinator.async_undo("ab2")
+        await coordinator.undo.async_undo("ab2")
     assert calls == 2
-    assert coordinator.tier_of(x) == "default"
+    assert coordinator.rules.tier_of(x) == "default"
 
 
 async def test_the_start_counts_the_statistics_limits_it_put_back(hass: HomeAssistant) -> None:

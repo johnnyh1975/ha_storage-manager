@@ -447,7 +447,7 @@ async def test_health_ws_and_attestations(
     msg = await client.receive_json()
     assert "restore_test" not in coordinator.store.data.attestations
     with pytest.raises(HomeAssistantError, match="Unknown confirmation"):
-        coordinator.attest("pinky_promise", True)
+        coordinator.health.attest("pinky_promise", True)
 
     assert health_service._wal_size(None) is None
     assert health_service._wal_size(tmp_path / "missing.db") == 0
@@ -462,10 +462,10 @@ async def test_a_failed_health_check_is_tried_again_at_once(hass: HomeAssistant)
         ),
         pytest.raises(HomeAssistantError, match="health_unavailable"),
     ):
-        await coordinator.async_health()
+        await coordinator.health.async_health()
     healthy = {"database": {}, "backups": {}}
     with patch.object(coordinator.health, "_async_build_health", AsyncMock(return_value=healthy)):
-        assert await coordinator.async_health() == healthy
+        assert await coordinator.health.async_health() == healthy
 
 
 def test_a_database_elsewhere_is_never_called_backed_up() -> None:

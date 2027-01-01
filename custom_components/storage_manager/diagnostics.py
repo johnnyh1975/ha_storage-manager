@@ -100,7 +100,7 @@ async def async_get_config_entry_diagnostics(
     found = {
         "options": coordinator.options,
         "data": _numbers(coordinator.data),
-        "recorder": coordinator.recorder_status(),
+        "recorder": coordinator.recorder_settings.status(),
         "retention": coordinator.store.data.retention,
         "group_rules": coordinator.store.data.group_rules,
         "event_retention": coordinator.store.data.event_retention,

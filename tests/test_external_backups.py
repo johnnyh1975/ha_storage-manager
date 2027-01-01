@@ -427,7 +427,7 @@ async def test_two_tools_in_the_health(
         patch.object(health, "async_backup_info", AsyncMock(return_value=_info([]))),
         patch.object(external_backups, "auto_backup", return_value=report),
     ):
-        checks = (await coordinator.async_health(force=True))["backups"]["checks"]
+        checks = (await coordinator.health.async_health(force=True))["backups"]["checks"]
     assert ("cleaners" in {c["key"] for c in checks}) is warned
 
 
@@ -564,7 +564,7 @@ async def test_hide_over_the_websocket(hass: HomeAssistant, hass_ws_client) -> N
         )
         assert not msg["success"]
         with pytest.raises(HomeAssistantError):
-            await coordinator.async_hide_check("newest", True)
+            await coordinator.health.async_hide_check("newest", True)
 
         # the tool reports: the hidden warning is over, for good
         now = dt_util.utcnow().isoformat()
@@ -573,7 +573,7 @@ async def test_hide_over_the_websocket(hass: HomeAssistant, hass_ws_client) -> N
             "backed_up",
             {"last_backup": now, "last_uploaded": now, "backups_in_google_drive": 1},
         )
-        result = await coordinator.async_health(force=True)
+        result = await coordinator.health.async_health(force=True)
         assert result["backups"]["status"] == health.OK
         assert not [c for c in result["backups"]["checks"] if c.get("hidden")]
         assert coordinator.store.data.hidden_checks == {}

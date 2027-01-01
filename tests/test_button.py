@@ -25,8 +25,8 @@ async def test_every_button_does_its_own_work(hass: HomeAssistant) -> None:
     ):
         entity_id = er.async_get(hass).async_get_entity_id("button", DOMAIN, f"{DOMAIN}_{key}")
         with (
-            patch.object(coordinator, "safe_targets", return_value=["files"]),
-            patch.object(coordinator, "async_clean", AsyncMock()) as clean,
+            patch.object(coordinator.safety, "safe_targets", return_value=["files"]),
+            patch.object(coordinator.cleanup, "async_clean", AsyncMock()) as clean,
             patch.object(coordinator, "async_run_analysis", AsyncMock()) as analysis,
         ):
             await hass.services.async_call(

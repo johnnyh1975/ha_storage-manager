@@ -1103,10 +1103,10 @@ async def test_the_activity_says_what_the_thinning_did(
     with patch.object(
         manager, "async_get_backups", AsyncMock(return_value=(manager.items, {NAS: 1}))
     ):
-        await c.async_clean(["backups"], automatic=True)
+        await c.cleanup.async_clean(["backups"], automatic=True)
     assert c.store.data.history[-1]["details"]["deleted"] == {"backups_skipped": [NAS]}
     assert manager.deleted == []
-    await c.async_clean(["backups"], automatic=True)
+    await c.cleanup.async_clean(["backups"], automatic=True)
     assert c.store.data.history[-1]["details"]["deleted"] == {
         "backups": ["full1", "full2"],
         "backups_count": 2,
@@ -1136,7 +1136,7 @@ async def test_health_sees_what_is_in_the_backups(hass: HomeAssistant, manager: 
         c.invalidate("backups", "backup_info", "health")
         await c.async_refresh()
         c.data["addons"] = apps
-        found = await c.async_health()
+        found = await c.health.async_health()
         return {i["key"]: i for i in found["backups"]["checks"]}
 
     with patch.object(_Manager, "config", config):
@@ -1367,7 +1367,7 @@ async def test_the_nightly_thinning_from_the_manager_to_what_is_left(
         patch.object(database, "sqlite_path", return_value=tmp_path / "ha.db"),
         patch.object(safety, "integrity_check", return_value={"result": "ok", "details": []}),
     ):
-        await c.async_clean(["backups"], automatic=True)
+        await c.cleanup.async_clean(["backups"], automatic=True)
     kept = {f"{kind}{day}" for kind in ("complete", "bare", "cleanup") for day in range(2)}
     # "older" is the newest from a week before the damage
     assert set(manager.items) == {*kept, "healthy", "older"}
@@ -1400,11 +1400,11 @@ async def test_diagnostics_hold_no_names_of_backups(hass: HomeAssistant, manager
         manager.add(f"Private {day}", 24 * day, small=False, agents=[HERE, NAS])
     manager.add("small", 1, agents=[NAS])
     manager.next = None
-    await c.async_clean(["backups"], automatic=True)
+    await c.cleanup.async_clean(["backups"], automatic=True)
     with patch.object(
         manager, "async_get_backups", AsyncMock(return_value=(manager.items, {NAS: 1}))
     ):
-        await c.async_clean(["backups"], automatic=True)
+        await c.cleanup.async_clean(["backups"], automatic=True)
     c.store.log("cleanup", 0, {"targets": ["backups"], "failed": "/backup/Private_7.tar"})
     c.store.log_daily("backup_series", 1, 1, series="private series")
     c.invalidate("backups")
@@ -1433,7 +1433,7 @@ async def test_an_app_that_counts_them_is_named(
     found = AsyncMock(return_value=counted)
 
     async def checks() -> dict[str, Any]:
-        health_now = await c.async_health(force=True)
+        health_now = await c.health.async_health(force=True)
         return {i["key"]: i for i in health_now["backups"]["checks"]}
 
     with patch.object(external_backups, "async_counts_ours", found):
@@ -1457,9 +1457,9 @@ async def test_an_app_that_counts_them_is_named(
         assert "hidden" not in check
         # not on this device: the app does not see them
         manager.backup_agents["cloud.x"] = SimpleNamespace(name="x")
-        c.configure_small_backups({"agents": ["cloud.x"]})
+        c.small_backups.configure({"agents": ["cloud.x"]})
         assert "small_counted" not in await checks()
-        c.configure_small_backups({"agents": [HERE]})
+        c.small_backups.configure({"agents": [HERE]})
         # no app list is no finding, and has no app to open
         found.return_value = {"slug": None, "read": False}
         c.invalidate("counted_by")
@@ -1513,11 +1513,11 @@ async def test_the_dialog_reads_the_apps_setting_anew(
     found = AsyncMock(return_value=None)
 
     async def warned() -> bool:
-        checks = (await c.async_health())["backups"]["checks"]
+        checks = (await c.health.async_health())["backups"]["checks"]
         return "small_counted" in [i["key"] for i in checks]
 
     with patch.object(external_backups, "async_counts_ours", found):
-        c.configure_small_backups({"on": True, "agents": [NAS]})
+        c.small_backups.configure({"on": True, "agents": [NAS]})
         assert not await warned()
         found.return_value = counted
         asked = await _ws(client, {"type": f"{DOMAIN}/small_backups"})
@@ -1534,15 +1534,15 @@ async def test_a_kept_small_backup_stays_at_every_location(
     c = await _setup(hass, manager, keep=2, agents=[HERE, NAS])
     for hours in (4, 8, 12):
         manager.add(f"s{hours}", hours, agents=[HERE, NAS])
-    await c.async_keep_backup("s12", True)
-    await c.async_keep_backup("s4", True)
+    await c.thinning.async_keep("s12", True)
+    await c.thinning.async_keep("s4", True)
     plan = {p["backup_id"]: p for p in c.findings.backup_plan()}
     assert (plan["s12"]["reason"], plan["s12"]["goes_unkept"]) == ("kept", True)
     assert (plan["s4"]["reason"], plan["s4"]["goes_unkept"]) == ("kept", False)
     assert plan["s8"]["reason"] == backups.SMALL
     await c.small_backups.async_run()
     assert [name for name, _ in manager.deleted] == ["s8"]
-    await c.async_keep_backup("s12", False)
+    await c.thinning.async_keep("s12", False)
     await c.small_backups.async_run()
     assert ("s12", [HERE, NAS]) in manager.deleted
 
@@ -1553,7 +1553,7 @@ async def test_the_action_leaves_a_kept_backup(hass: HomeAssistant, manager: _Ma
     meta = {DOMAIN: backups.CHOSEN, backups.META_SERIES: "weekly"}
     for hours in (24, 48):
         manager.add(f"w{hours}", hours, meta=meta)
-    await c.async_keep_backup("w48", True)
+    await c.thinning.async_keep("w48", True)
     await hass.services.async_call(
         DOMAIN,
         "create_backup",

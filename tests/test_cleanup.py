@@ -29,12 +29,12 @@ from custom_components.storage_manager import (
     undo,
 )
 from custom_components.storage_manager import cleanup as cleanup_mod
-from custom_components.storage_manager import coordinator as coord_mod
 from custom_components.storage_manager import database as database_mod
 from custom_components.storage_manager import disk as disk_mod
 from custom_components.storage_manager.const import DOMAIN
 from custom_components.storage_manager.store import ManagerData
 from custom_components.storage_manager.targets import Target, chosen, needs_backup
+from custom_components.storage_manager.unused_statistics import UnusedStatistics
 from custom_components.storage_manager.usage import EntityUsage
 
 from .conftest import setup_entry
@@ -199,12 +199,12 @@ async def test_preview_and_clean_all_targets(hass: HomeAssistant) -> None:
     ):
         coordinator.invalidate("backups")
         targets = ["backups", "files", "orphans", "statistics", "repack", "docker"]
-        preview = await coordinator.async_preview(targets)
+        preview = await coordinator.cleanup.async_preview(targets)
         assert set(targets) <= set(preview)
         assert preview["backups"]["bytes"] == GB
         assert [i["only_here"] for i in preview["backups"]["items"]] == [False]
         assert preview["statistics"]["items"] == ["sensor.gone"]
-        result = await coordinator.async_clean(targets)
+        result = await coordinator.cleanup.async_clean(targets)
     rotate.assert_awaited_once()
     repair.assert_awaited_once()
     clear.assert_awaited_once_with(hass, ["sensor.gone"])
@@ -219,15 +219,15 @@ async def test_clean_errors(hass: HomeAssistant) -> None:
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     with pytest.raises(HomeAssistantError):
-        await coordinator.async_clean(["nonsense"])
+        await coordinator.cleanup.async_clean(["nonsense"])
     async with coordinator._lock:
         with pytest.raises(HomeAssistantError):
-            await coordinator.async_clean(["files"])
+            await coordinator.cleanup.async_clean(["files"])
     with patch.object(coordinator.findings, "repack_possible", return_value=False):
-        result = await coordinator.async_clean(["repack", "docker"], hog_keys=["bogus"])
+        result = await coordinator.cleanup.async_clean(["repack", "docker"], hog_keys=["bogus"])
     assert "not enough free space for repack" in result["errors"]
     assert "docker cleanup needs the Supervisor" in result["errors"]
-    result = await coordinator.async_clean(["files"], hog_keys=["bogus"])
+    result = await coordinator.cleanup.async_clean(["files"], hog_keys=["bogus"])
     assert "unknown file category bogus" in result["errors"]
 
 
@@ -237,7 +237,7 @@ async def test_clean_specific_orphans(hass: HomeAssistant) -> None:
     coordinator = entry.runtime_data
     coordinator.store.data.analysis = _analysis({"sensor.gone": _info(5, 500)})
     with patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)):
-        result = await coordinator.async_clean(["orphans"], entity_ids=["sensor.gone"])
+        result = await coordinator.cleanup.async_clean(["orphans"], entity_ids=["sensor.gone"])
     assert result["results"]["orphans"] == 500  # the size of exactly these entities
     assert "sensor.gone" not in coordinator.store.data.analysis["entities"]
     coordinator.store.data.analysis = None
@@ -254,7 +254,7 @@ async def test_a_purge_that_outlasts_the_wait_is_reported(hass: HomeAssistant) -
         patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
         patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=7)),
     ):
-        result = await coordinator.async_clean(["orphans"], entity_ids=["sensor.gone"])
+        result = await coordinator.cleanup.async_clean(["orphans"], entity_ids=["sensor.gone"])
     assert "purge still running: 7 rows left" in result["errors"]
 
 
@@ -279,14 +279,14 @@ async def test_deleted_entities_wait_for_the_start_and_keep_what_energy_shows(
     hass.set_state(CoreState.starting)
     try:
         with pytest.raises(HomeAssistantError, match="orphans_not_ready"):
-            await coordinator.async_preview(["orphans"])
+            await coordinator.cleanup.async_preview(["orphans"])
         with pytest.raises(HomeAssistantError, match="orphans_not_ready"):
-            await coordinator.async_clean(["statistics"])
+            await coordinator.cleanup.async_clean(["statistics"])
     finally:
         hass.set_state(CoreState.running)
     used = {"sensor.meter": EntityUsage(energy=True)}
     with patch.object(coordinator.usage, "async_get", AsyncMock(return_value=used)):
-        preview = await coordinator.async_preview(["statistics"])
+        preview = await coordinator.cleanup.async_preview(["statistics"])
     assert preview["statistics"]["items"] == ["sensor.gone"]
 
 
@@ -302,14 +302,14 @@ async def test_obsolete_and_purge(hass: HomeAssistant) -> None:
         "bytes": 5000,
         "keep_days": 10,
     }
-    preview = await coordinator.async_preview(["purge"])
+    preview = await coordinator.cleanup.async_preview(["purge"])
     assert preview["purge"] == {"bytes": 5000, "rows": 12, "archived": None}
     with (
         patch.object(database_mod, "async_purge", AsyncMock()) as purge,
         patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
         patch.object(coordinator, "schedule_reanalysis"),
     ):
-        result = await coordinator.async_clean(["purge"])
+        result = await coordinator.cleanup.async_clean(["purge"])
     purge.assert_awaited_once()
     assert result["results"]["purge"] == 5000
     assert coordinator.store.data.analysis["obsolete"]["states"] == 0
@@ -345,7 +345,7 @@ async def test_delete_events(hass: HomeAssistant, hass_ws_client) -> None:
     overview = {e["event_type"]: e for e in coordinator.findings.events_overview()}
     assert overview["noisy_event"]["excluded"] and overview["noisy_event"]["deletable"]
     assert not overview.get("state_changed", {"deletable": False})["deletable"]
-    preview = await coordinator.async_preview(["events"])
+    preview = await coordinator.cleanup.async_preview(["events"])
     assert [e["event_type"] for e in preview["events"]["items"]] == ["noisy_event"]
     client = await hass_ws_client(hass)
     res = await _ws(client, {"type": f"{DOMAIN}/clean", "targets": ["events"]})
@@ -405,7 +405,7 @@ async def test_the_purge_poll_finds_what_is_left(hass: HomeAssistant) -> None:
 async def test_startup_sweep_registered(hass: HomeAssistant) -> None:
     """The sweep runs once Home Assistant has started."""
     with patch.object(
-        coord_mod.StorageCoordinator, "async_sweep_statistics_off", AsyncMock(return_value=[])
+        UnusedStatistics, "async_sweep_statistics_off", AsyncMock(return_value=[])
     ) as sweep:
         await setup_entry(hass)
         await hass.async_block_till_done()
@@ -467,7 +467,7 @@ async def test_effect_samples_and_markers(hass: HomeAssistant, hass_ws_client) -
     assert not changes_database({"action": "statistics_off_unknown"})
 
     with patch.object(coordinator, "schedule_reanalysis") as again:
-        await coordinator.async_clean(["orphans"])
+        await coordinator.cleanup.async_clean(["orphans"])
     again.assert_called_once()
 
 
@@ -482,7 +482,7 @@ async def test_orphans_ignore_dead_selection(hass: HomeAssistant) -> None:
         patch.object(database, "async_clear_statistics", AsyncMock()),
         patch.object(database, "async_wait_idle", AsyncMock(return_value=True)),
     ):
-        await coordinator.async_clean(["orphans", "dead"], entity_ids=[ids["old"]])
+        await coordinator.cleanup.async_clean(["orphans", "dead"], entity_ids=[ids["old"]])
     assert purge.await_args_list[0].args[1] == ["sensor.removed"]
     assert purge.await_args_list[1].args[1] == [ids["old"]]
 
@@ -530,7 +530,7 @@ async def test_orphan_ids_are_checked(hass: HomeAssistant) -> None:
         hass.states.async_set("sensor.live", value)
     await async_wait_recording_done(hass)
     await coordinator.async_run_analysis()
-    result = await coordinator.async_clean(["orphans"], entity_ids=["sensor.live"])
+    result = await coordinator.cleanup.async_clean(["orphans"], entity_ids=["sensor.live"])
     await async_wait_recording_done(hass)
     assert result["blocked"] is None
     assert await _states(hass, "sensor.live") == 3
@@ -555,11 +555,11 @@ async def test_orphan_statistics_bytes(hass: HomeAssistant) -> None:
             "statistics": ["sensor.removed"],
         },
     ):
-        preview = await coordinator.async_preview(["statistics"])
+        preview = await coordinator.cleanup.async_preview(["statistics"])
         assert preview["statistics"]["bytes"] == 500
         coordinator.store._analysis()  # written: clean  # noqa: SLF001
         with patch.object(database, "async_clear_statistics", AsyncMock()):
-            result = await coordinator.async_clean(["statistics"])
+            result = await coordinator.cleanup.async_clean(["statistics"])
     assert result["results"]["statistics"] == 500
     # the statistics left the analysis: its file is written again
     assert coordinator.store._analysis_dirty or coordinator.store._analysis_due is not None  # noqa: SLF001
@@ -571,7 +571,7 @@ async def test_cleanup_deletes_only_what_the_preview_showed(hass: HomeAssistant)
     coordinator = entry.runtime_data
     await _orphan(hass, "sensor.first")
     await coordinator.async_run_analysis()
-    preview = await coordinator.async_preview(["orphans"])
+    preview = await coordinator.cleanup.async_preview(["orphans"])
     assert preview["orphans"]["items"] == ["sensor.first"]
     plan_id = preview["plan_id"]
 
@@ -583,7 +583,7 @@ async def test_cleanup_deletes_only_what_the_preview_showed(hass: HomeAssistant)
     later = await _states(hass, "sensor.later")
     first = await _states(hass, "sensor.first")
 
-    result = await coordinator.async_clean(["orphans"], plan_id=plan_id)
+    result = await coordinator.cleanup.async_clean(["orphans"], plan_id=plan_id)
     await async_wait_recording_done(hass)
     assert result["blocked"] is None
     assert await _states(hass, "sensor.first") == 0
@@ -598,11 +598,11 @@ async def test_plan_keeps_only_what_is_still_valid(hass: HomeAssistant) -> None:
     coordinator = entry.runtime_data
     await _orphan(hass, "sensor.back")
     await coordinator.async_run_analysis()
-    plan_id = (await coordinator.async_preview(["orphans"]))["plan_id"]
+    plan_id = (await coordinator.cleanup.async_preview(["orphans"]))["plan_id"]
     hass.states.async_set("sensor.back", "3")
     await async_wait_recording_done(hass)
     before = await _states(hass, "sensor.back")
-    result = await coordinator.async_clean(["orphans"], plan_id=plan_id)
+    result = await coordinator.cleanup.async_clean(["orphans"], plan_id=plan_id)
     await async_wait_recording_done(hass)
     assert result["results"]["orphans"] == 0
     assert await _states(hass, "sensor.back") == before
@@ -613,30 +613,30 @@ async def test_plan_rules(hass: HomeAssistant, hass_ws_client) -> None:
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     with pytest.raises(HomeAssistantError, match="plan_expired"):
-        await coordinator.async_clean(["orphans"], plan_id="nope")
-    plan_id = (await coordinator.async_preview(["files", "events"]))["plan_id"]
+        await coordinator.cleanup.async_clean(["orphans"], plan_id="nope")
+    plan_id = (await coordinator.cleanup.async_preview(["files", "events"]))["plan_id"]
     with pytest.raises(HomeAssistantError, match="plan_targets"):
-        await coordinator.async_clean(["orphans"], plan_id=plan_id)
+        await coordinator.cleanup.async_clean(["orphans"], plan_id=plan_id)
     # a blocked safety chain keeps the plan for the retry
     blocked = AsyncMock(side_effect=safety.SafetyError("no_space", "1"))
     with patch.object(coordinator.safety, "async_safety", blocked):
-        result = await coordinator.async_clean(["events"], plan_id=plan_id)
+        result = await coordinator.cleanup.async_clean(["events"], plan_id=plan_id)
     assert result["blocked"]["reason"] == "no_space"
     assert plan_id in coordinator.cleanup._plans
     # nothing to delete in the preview: nothing is deleted, not "everything"
     hass.bus.async_fire("late_event")
     with patch.object(database, "async_delete_events", AsyncMock(return_value=0)) as delete:
-        await coordinator.async_clean(["events"], plan_id=plan_id)
+        await coordinator.cleanup.async_clean(["events"], plan_id=plan_id)
         delete.assert_not_awaited()
     # used up: running it again would delete rows an undo brought back
     with pytest.raises(HomeAssistantError, match="plan_expired"):
-        await coordinator.async_clean(["files"], plan_id=plan_id)
-    plan_id = (await coordinator.async_preview(["files"]))["plan_id"]
+        await coordinator.cleanup.async_clean(["files"], plan_id=plan_id)
+    plan_id = (await coordinator.cleanup.async_preview(["files"]))["plan_id"]
     with patch.object(cleanup.time, "monotonic", return_value=time.monotonic() + 3600):
         with pytest.raises(HomeAssistantError, match="plan_expired"):
-            await coordinator.async_clean(["files"], plan_id=plan_id)
+            await coordinator.cleanup.async_clean(["files"], plan_id=plan_id)
         # an old plan is dropped when the next preview keeps its own
-        await coordinator.async_preview(["files"])
+        await coordinator.cleanup.async_preview(["files"])
     assert plan_id not in coordinator.cleanup._plans
 
     client = await hass_ws_client(hass)
@@ -656,7 +656,7 @@ async def test_selection_from_a_plan(hass: HomeAssistant) -> None:
     dead = AsyncMock(return_value=[{"entity_id": "sensor.d", "bytes": 7}])
     with (
         patch.object(coordinator.unused, "async_unused_selection", unused),
-        patch.object(coordinator, "async_dead_selection", dead),
+        patch.object(coordinator.dead, "async_selection", dead),
         patch.object(
             coordinator.findings,
             "events_selection",
@@ -714,10 +714,10 @@ async def test_outdated_rows_kept_by_a_switched_off_purge_get_a_backup(
     for nightly, needed in ((False, True), (True, False)):
         with (
             patch.object(database_mod, "purges_nightly", return_value=nightly),
-            patch.object(coordinator, "async_safety", chain),
+            patch.object(coordinator.safety, "async_safety", chain),
         ):
-            preview = await coordinator.async_preview(["purge"])
-            result = await coordinator.async_clean(["purge"])
+            preview = await coordinator.cleanup.async_preview(["purge"])
+            result = await coordinator.cleanup.async_clean(["purge"])
         assert (preview["safety"]["backup"]["action"] != "not_needed") is needed
         assert result["blocked"]["reason"] == "no_space"
         assert chain.await_args.kwargs["backup_needed"] is needed
@@ -737,25 +737,25 @@ async def test_outdated_rows_that_cannot_be_saved_stop_without_a_full_backup(
         patch.object(database_mod, "async_purge", purge),
     ):
         # the preview says so before: the run stops and asks; no Undo is promised
-        preview = await coordinator.async_preview(["purge"])
+        preview = await coordinator.cleanup.async_preview(["purge"])
         assert preview["safety"]["backup"] == {"action": "stop_no_copy"}
-        mixed = await coordinator.async_preview(["orphans", "purge"])
+        mixed = await coordinator.cleanup.async_preview(["orphans", "purge"])
         assert mixed["safety"]["backup"] == {"action": "stop_no_copy"}
     # with the nightly purge on, the other steps keep their Undo, also in the preview
     with patch.object(database_mod, "purges_nightly", return_value=True):
-        mixed = await coordinator.async_preview(["orphans", "purge"])
+        mixed = await coordinator.cleanup.async_preview(["orphans", "purge"])
     assert mixed["safety"]["backup"]["action"] == "undo"
     with (
         patch.object(database_mod, "purges_nightly", return_value=False),
         patch.object(database_mod, "async_purge", purge),
     ):
-        result = await coordinator.async_clean(["orphans", "purge"])
+        result = await coordinator.cleanup.async_clean(["orphans", "purge"])
         assert result["blocked"] == {"reason": "undo_failed", "detail": "purge"}
         purge.assert_not_awaited()
         # "continue without a backup" is the person's choice
         chain = AsyncMock(side_effect=safety.SafetyError("no_space"))
-        with patch.object(coordinator, "async_safety", chain):
-            again = await coordinator.async_clean(["orphans", "purge"], skip_backup=True)
+        with patch.object(coordinator.safety, "async_safety", chain):
+            again = await coordinator.cleanup.async_clean(["orphans", "purge"], skip_backup=True)
         assert again["blocked"]["reason"] == "no_space"
 
 
@@ -771,9 +771,9 @@ async def test_outdated_rows_go_without_a_copy_when_targeted_backup_is_off(
         patch.object(database_mod, "purges_nightly", return_value=False),
         patch.object(database_mod, "async_purge", purge),
     ):
-        preview = await coordinator.async_preview(["purge"])
+        preview = await coordinator.cleanup.async_preview(["purge"])
         assert preview["safety"]["backup"]["action"] == "disabled"
-        result = await coordinator.async_clean(["purge"])
+        result = await coordinator.cleanup.async_clean(["purge"])
     assert result["blocked"] is None
     purge.assert_awaited()
 
@@ -795,7 +795,7 @@ async def test_events_written_during_the_cleanup_stay(hass: HomeAssistant) -> No
         return info
 
     with patch.object(coordinator.undo_files, "async_protect", protect_then_write):
-        result = await coordinator.async_clean(["events"], event_types=["noisy_event"])
+        result = await coordinator.cleanup.async_clean(["events"], event_types=["noisy_event"])
     assert result["blocked"] is None
     assert result["undo"]["rows"]["events"] == 4
     instance = get_instance(hass)
@@ -825,7 +825,7 @@ async def test_failed_cleanup_keeps_history_and_undo(hass: HomeAssistant) -> Non
         patch.object(cleanup.CleanupService, "_clean_events", fail),
         pytest.raises(RuntimeError),
     ):
-        await coordinator.async_clean(["events"], event_types=["noisy_event"])
+        await coordinator.cleanup.async_clean(["events"], event_types=["noisy_event"])
     last = coordinator.store.data.history[-1]
     assert last["details"]["failed"] == "database went away"
     undo_id = last["details"]["undo"]["id"]
@@ -857,7 +857,7 @@ async def test_a_cleanup_cut_short_keeps_its_undo(hass: HomeAssistant) -> None:
 
     with patch.object(cleanup.CleanupService, "_clean_events", hang):
         task = asyncio.ensure_future(
-            coordinator.async_clean(["events"], event_types=["noisy_event"])
+            coordinator.cleanup.async_clean(["events"], event_types=["noisy_event"])
         )
         await entered.wait()
         task.cancel()
@@ -893,7 +893,7 @@ async def test_what_was_disabled_or_switched_off_is_in_the_entry_at_once(
         await asyncio.Event().wait()
 
     with (
-        patch.object(coordinator, "disable_entities"),
+        patch.object(coordinator.dead, "disable"),
         patch.object(database, "async_purge_entities", hang),
         patch.object(database, "async_clear_statistics", hang),
         patch.object(coordinator, "async_sync_package", AsyncMock(return_value=True)),
@@ -935,14 +935,18 @@ async def test_a_cleanup_cut_short_after_disabling_logs_what_it_disabled(
     with (
         patch.object(coordinator.cleanup, "async_select", AsyncMock(return_value=sel)),
         patch.object(
-            coordinator, "async_safety", AsyncMock(return_value={"steps": [], "backup": None})
+            coordinator.safety,
+            "async_safety",
+            AsyncMock(return_value={"steps": [], "backup": None}),
         ),
         patch.object(coordinator.undo_files, "async_protect", AsyncMock(return_value=None)),
-        patch.object(coordinator, "disable_entities"),
+        patch.object(coordinator.dead, "disable"),
         patch.object(coordinator.store, "async_flush", flush),
         patch.object(database, "async_purge_entities", hang),
     ):
-        run = asyncio.ensure_future(coordinator.async_clean(["dead"], entity_ids=["sensor.dead_a"]))
+        run = asyncio.ensure_future(
+            coordinator.cleanup.async_clean(["dead"], entity_ids=["sensor.dead_a"])
+        )
         try:
             await purging.wait()
             assert coordinator.store.data.running["details"]["deleted"]["dead"] == ["sensor.dead_a"]
@@ -961,7 +965,7 @@ async def test_backups_stay_when_the_rotation_is_off(hass: HomeAssistant) -> Non
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     with patch.object(backup_mod, "async_apply_rotation", AsyncMock(return_value=(9, []))) as apply:
-        result = await coordinator.async_clean(["backups"])
+        result = await coordinator.cleanup.async_clean(["backups"])
     apply.assert_not_awaited()
     assert result["errors"] == ["backup rotation is off"]
 
@@ -998,11 +1002,11 @@ async def test_backups_and_files_follow_the_plan(hass: HomeAssistant) -> None:
         patch.object(cleanup.files, "async_clean_hog", hog),
         patch.object(coordinator, "async_refresh", AsyncMock()),
     ):
-        plan_id = (await coordinator.async_preview(["backups", "files"]))["plan_id"]
+        plan_id = (await coordinator.cleanup.async_preview(["backups", "files"]))["plan_id"]
         coordinator.data["files"]["hogs"].append(
             {"key": "rotated_logs", "safety": "safe", "size_bytes": 9, "paths": []}
         )
-        await coordinator.async_clean(["backups", "files"], plan_id=plan_id)
+        await coordinator.cleanup.async_clean(["backups", "files"], plan_id=plan_id)
     assert [p["backup_id"] for p in rotation.await_args.args[1]] == ["a"]
     assert [c.args[1] for c in hog.await_args_list] == ["tts_cache"]
 
@@ -1022,31 +1026,34 @@ async def test_a_kept_file_category_is_left_alone(hass: HomeAssistant, hass_ws_c
         return await _ws(client, {"type": f"{DOMAIN}/keep_files", "key": key, "keep": on})
 
     def recommended() -> bool:
-        return "files" in [r["id"] for r in coordinator.recommendations()]
+        return "files" in [r["id"] for r in coordinator.advice.recommendations()]
 
     assert recommended()
-    before = await coordinator.async_preview(["files"])
+    before = await coordinator.cleanup.async_preview(["files"])
     assert (await keep("tts_cache", True))["result"] == {"kept": ["tts_cache"]}
     assert not recommended()
     assert coordinator.data["reclaimable"]["files"] == 0
-    assert (await coordinator.async_preview(["files"]))["files"] == {"bytes": 0, "items": []}
+    assert (await coordinator.cleanup.async_preview(["files"]))["files"] == {
+        "bytes": 0,
+        "items": [],
+    }
     saved = ManagerData.from_dict(coordinator.store.data.as_dict())
     assert saved.kept_files == ["tts_cache"]
 
     # not by the action, not with a preview from before, not when it is named
-    assert (await coordinator.async_clean(["files"]))["errors"] == []
-    await coordinator.async_clean(["files"], plan_id=before["plan_id"])
-    result = await coordinator.async_clean(["files"], hog_keys=["tts_cache"])
+    assert (await coordinator.cleanup.async_clean(["files"]))["errors"] == []
+    await coordinator.cleanup.async_clean(["files"], plan_id=before["plan_id"])
+    result = await coordinator.cleanup.async_clean(["files"], hog_keys=["tts_cache"])
     assert result["errors"] == ["file category kept: tts_cache"]
     assert clip.exists()
 
     assert not (await keep("rotated_logs", True))["success"]
     with pytest.raises(HomeAssistantError):
-        await coordinator.async_keep_files("rotated_logs", True)
+        await coordinator.cleanup.async_keep_files("rotated_logs", True)
 
     assert (await keep("tts_cache", False))["result"] == {"kept": []}
     assert recommended()
-    await coordinator.async_clean(["files"])
+    await coordinator.cleanup.async_clean(["files"])
     assert not clip.exists()
 
 
@@ -1059,8 +1066,8 @@ async def test_an_empty_list_selects_no_statistics_and_no_events(hass: HomeAssis
     with patch.object(
         coordinator.unused, "async_unused_statistics", AsyncMock(return_value={"items": items})
     ):
-        assert await coordinator.async_unused_selection([]) == []
-        assert await coordinator.async_unused_selection(None) == items
+        assert await coordinator.unused.async_unused_selection([]) == []
+        assert await coordinator.unused.async_unused_selection(None) == items
     events = [{"event_type": "e", "deletable": True, "excluded": True}]
     with patch.object(coordinator.findings, "events_overview", return_value=events):
         assert coordinator.findings.events_selection([]) == []
@@ -1088,7 +1095,7 @@ async def test_the_entry_with_its_undo_is_on_disk_when_the_cleanup_returns(
         await refresh()
 
     with patch.object(coordinator, "async_refresh", watch_refresh):
-        result = await coordinator.async_clean(["events"], event_types=["noisy_event"])
+        result = await coordinator.cleanup.async_clean(["events"], event_types=["noisy_event"])
     # the write without delay runs at the loop's next turn, not ten seconds later
     from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
@@ -1128,7 +1135,7 @@ async def test_a_cut_in_the_last_refresh_still_logs_the_way_back(hass: HomeAssis
         patch.object(coordinator, "async_refresh", cut_after_the_deletion),
         pytest.raises(asyncio.CancelledError),
     ):
-        await coordinator.async_clean(["events"], event_types=["noisy_event"])
+        await coordinator.cleanup.async_clean(["events"], event_types=["noisy_event"])
     assert deleted.is_set()
     last = coordinator.store.data.history[-1]
     assert last["action"] == "cleanup"
@@ -1151,7 +1158,7 @@ async def test_every_change_of_the_analysis_is_written(hass: HomeAssistant) -> N
     sel.dead = [{"entity_id": "sensor.dead_a", "bytes": 10}]
     sel.unused = [{"statistic_id": "sensor.rssi", "kind": "noise", "bytes": 5}]
     with (
-        patch.object(coordinator, "disable_entities"),
+        patch.object(coordinator.dead, "disable"),
         patch.object(database, "async_purge_entities", AsyncMock(return_value=0)),
         patch.object(database, "async_clear_statistics", AsyncMock()),
         patch.object(database, "async_wait_idle", AsyncMock(return_value=True)),
@@ -1183,7 +1190,7 @@ async def test_the_undo_preview_names_event_types_a_rule_keeps_shorter(
     await _noisy(hass, 4)
     await coordinator.async_run_analysis()
     coordinator.store.data.filters = {"event_types": ["noisy_event"]}
-    result = await coordinator.async_clean(["events"], event_types=["noisy_event"])
+    result = await coordinator.cleanup.async_clean(["events"], event_types=["noisy_event"])
     undo_id = result["undo"]["id"]
     assert (await coordinator.undo.async_preview(undo_id))["events_go_again"] == []
     # a rule for the type, set after the cleanup: the Undo leaves it in force
@@ -1228,7 +1235,7 @@ async def test_a_running_cleanup_is_named_for_a_page_loaded_meanwhile(
         raise HomeAssistantError("no")
 
     with patch.object(coordinator.cleanup, "async_select", held):
-        run = asyncio.ensure_future(coordinator.async_clean(["orphans"]))
+        run = asyncio.ensure_future(coordinator.cleanup.async_clean(["orphans"]))
         await entered.wait()
         now = await cleaning()
         assert now is not None

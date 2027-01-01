@@ -256,6 +256,68 @@ def test_complexity(
     assert said in capsys.readouterr().out
 
 
+# ── check_direction ───────────────────────────────────────────────────────
+
+_COORDINATOR = """
+class StorageCoordinator:
+    def __init__(self) -> None:
+        self.a = A(self)
+        self.b = b.B(self)
+
+    async def async_orphans(self, days: int) -> int:
+        \"\"\"Passed on.\"\"\"
+        return await self.b.async_orphans(days)
+
+    def busy(self) -> bool:
+        return self.entry.state.busy()
+"""
+_A = """
+class A:
+    def __init__(self, coordinator) -> None:
+        self._c = coordinator
+        self.part = Part(coordinator)
+
+    def go(self) -> None:
+        self._c.b.orphans()
+"""
+_PART = """
+class Part:
+    def read(self) -> None:
+        self._c.a.part.read()
+"""
+
+
+@pytest.mark.parametrize(
+    ("b", "circle"),
+    [
+        ("self._c.a.go()", "a.py -> b.py -> a.py"),
+        ("self._c.a.go(self._c.a.part.read())", "a.py -> b.py -> a.py"),
+        ("self._c.a.part.read()", None),
+        ("self._c.store.a.go()", None),
+    ],
+)
+def test_services_in_a_circle_are_refused(tmp_path: Path, b: str, circle: str | None) -> None:
+    """A needs B and B needs A is refused; a part of A that needs nobody is not."""
+    guard = _load("check_direction")
+    (tmp_path / "coordinator.py").write_text(_COORDINATOR)
+    (tmp_path / "a.py").write_text(_A)
+    (tmp_path / "part.py").write_text(_PART)
+    (tmp_path / "b.py").write_text(f"class B:\n    def go(self) -> None:\n        {b}\n")
+    found = [line for line in guard.problems(tmp_path) if "circle" in line]
+    assert [circle in line for line in found] == ([True] if circle else [])
+
+
+def test_a_method_that_only_passes_on_is_refused(tmp_path: Path) -> None:
+    """Such a method is named; one that only reads from the coordinator itself is not."""
+    guard = _load("check_direction")
+    (tmp_path / "coordinator.py").write_text(_COORDINATOR)
+    (tmp_path / "a.py").write_text("class A:\n    pass\n")
+    (tmp_path / "b.py").write_text("class B:\n    pass\n")
+    found = guard.problems(tmp_path)
+    assert len(found) == 1
+    assert "async_orphans only passes" in found[0]
+
+
 # ── check_silent_excepts ──────────────────────────────────────────────────
 
 

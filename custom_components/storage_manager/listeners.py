@@ -124,7 +124,7 @@ def _listen_renames(
     async def _renamed(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
         data = event.data
         if data["action"] == "update" and "old_entity_id" in data:
-            await coordinator.async_follow_rename(data["old_entity_id"], data["entity_id"])
+            await coordinator.renames.async_follow(data["old_entity_id"], data["entity_id"])
 
     entry.async_on_unload(
         hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _renamed, event_filter=_is_rename)
@@ -150,7 +150,7 @@ def _listen_devices(
     @callback
     def _device_removed(event: Event[dr.EventDeviceRegistryUpdatedData]) -> None:
         # a removed device takes its rule along; a re-paired one is a new device
-        if coordinator.forget_device_rule(event.data["device_id"]):
+        if coordinator.group_rules.forget_device(event.data["device_id"]):
             coordinator.async_update_listeners()
             if coordinator.store.data.rule_excluded:
                 # a "don't record" rule went with it: its entities are recorded again
@@ -192,7 +192,7 @@ def async_listen_stop(
         # analysis would keep reading in the recorder's thread until it closes
         coordinator.stop_analysis()
         # a folder scan (of /media, say) would keep a thread busy in the shutdown
-        coordinator.cancel_folder_scan()
+        coordinator.folders.cancel()
         # reading a damaged copy too; hours being written end after a statistic
         coordinator.rescue.stop()
         # written with the time of the stop: notices wait until the next start

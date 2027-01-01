@@ -116,7 +116,7 @@ async def test_migrates_store_from_01(hass: HomeAssistant, hass_storage) -> None
     entry = await setup_entry(hass)
     data = entry.runtime_data.store.data
     assert data.package_written == {"exclude": {"entities": ["sensor.a"]}}
-    assert entry.runtime_data.recorder_status()["restart_required"] is False
+    assert entry.runtime_data.recorder_settings.status()["restart_required"] is False
 
 
 def test_backups_before_changes_in_a_1x_store_are_kept_by_rotation() -> None:
@@ -262,7 +262,9 @@ async def test_activity_keeps_entries_undo_can_still_revert(
     assert len(store.recent(None, ["old-undo"])) == HISTORY_MAX + 1
 
     client = await hass_ws_client(hass)
-    with patch.object(coordinator, "async_undo_available", AsyncMock(return_value=["old-undo"])):
+    with patch.object(
+        coordinator.undo_files, "async_available", AsyncMock(return_value=["old-undo"])
+    ):
         full = await _ws(client, {"type": f"{DOMAIN}/history"})
         overview = await _ws(client, {"type": f"{DOMAIN}/overview"})
     assert len(full["result"]["history"]) == HISTORY_MAX + 1

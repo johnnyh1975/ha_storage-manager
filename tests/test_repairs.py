@@ -142,7 +142,7 @@ async def test_cleanup_fix_flow(hass: HomeAssistant) -> None:
     flow.hass = hass
     assert (await flow.async_step_init())["type"] == "form"
     expired = AsyncMock(side_effect=HomeAssistantError("plan_expired"))
-    with patch.object(entry.runtime_data, "async_clean", expired):
+    with patch.object(entry.runtime_data.cleanup, "async_clean", expired):
         again = await flow.async_step_confirm({})
     assert again["type"] == "form"
     assert (tts / "late.mp3").exists()
@@ -179,7 +179,7 @@ async def test_a_failing_fix_says_why_in_the_dialog(hass: HomeAssistant) -> None
     flow = await repairs.async_create_fix_flow(hass, "low_space", None)
     flow.hass = hass
     busy = AsyncMock(side_effect=HomeAssistantError("Another cleanup is running"))
-    with patch.object(coordinator, "async_preview", busy):
+    with patch.object(coordinator.cleanup, "async_preview", busy):
         result = await flow.async_step_init()
     assert result["type"] == "abort" and result["reason"] == "failed"
     # the short key became its text
@@ -187,9 +187,11 @@ async def test_a_failing_fix_says_why_in_the_dialog(hass: HomeAssistant) -> None
 
     flow = await repairs.async_create_fix_flow(hass, "low_space", None)
     flow.hass = hass
-    with patch.object(coordinator, "async_preview", AsyncMock(return_value={"total": 5})):
+    with patch.object(coordinator.cleanup, "async_preview", AsyncMock(return_value={"total": 5})):
         assert (await flow.async_step_init())["type"] == "form"
-    with patch.object(coordinator, "async_clean", AsyncMock(side_effect=HomeAssistantError("x"))):
+    with patch.object(
+        coordinator.cleanup, "async_clean", AsyncMock(side_effect=HomeAssistantError("x"))
+    ):
         result = await flow.async_step_confirm({})
     assert result["reason"] == "failed"
     assert result["description_placeholders"] == {"error": "x"}
@@ -208,7 +210,7 @@ async def test_a_failing_fix_says_why_in_the_dialog(hass: HomeAssistant) -> None
     flow = await repairs.async_create_fix_flow(hass, "post_disable_w1", {"watch": "w1"})
     flow.hass = hass
     with patch.object(
-        coordinator, "async_watch_enable", AsyncMock(side_effect=HomeAssistantError("y"))
+        coordinator.dead, "async_enable_watched", AsyncMock(side_effect=HomeAssistantError("y"))
     ):
         assert (await flow.async_step_init({}))["reason"] == "failed"
 
@@ -242,7 +244,7 @@ async def test_restart_fix_flow_confirms(hass: HomeAssistant) -> None:
     entry = await setup_entry(hass)
     # the dialog counts a changed setting once (its old and new value are two items)
     status = {"pending_restart": ["sensor.a", "purge_keep_days=10", "purge_keep_days=30"]}
-    with patch.object(entry.runtime_data, "recorder_status", return_value=status):
+    with patch.object(entry.runtime_data.recorder_settings, "status", return_value=status):
         flow = await repairs.async_create_fix_flow(hass, "restart_required", None)
         flow.hass = hass
         assert (await flow.async_step_init())["description_placeholders"] == {"count": "2"}
@@ -270,7 +272,7 @@ async def test_packages_fix_flow_never_writes_configuration(hass: HomeAssistant)
     original = "default_config:\n"
     (config / "configuration.yaml").write_text(original)
     entry = await setup_entry(hass)
-    await entry.runtime_data.async_apply_recorder_changes(
+    await entry.runtime_data.retention.async_apply_recorder_changes(
         excluded={"sensor.x": True}, purge_now=False
     )
     flow = await repairs.async_create_fix_flow(hass, "packages_missing", None)
@@ -348,7 +350,7 @@ async def test_opening_a_repair_only_asks(hass: HomeAssistant, hass_client, issu
     client = await hass_client()
     with (
         patch.object(coordinator.watch, "summary", return_value=[watch]),
-        patch.object(coordinator, "async_watch_enable", AsyncMock()) as enabled,
+        patch.object(coordinator.dead, "async_enable_watched", AsyncMock()) as enabled,
     ):
         response = await client.post(
             "/api/repairs/issues/fix", json={"handler": DOMAIN, "issue_id": issue_id}

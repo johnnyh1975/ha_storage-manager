@@ -328,7 +328,7 @@ async def test_analysis_reads_statistics(hass: HomeAssistant) -> None:
     assert stat["rows"] == 3
     assert stat["last"] == pytest.approx((start + timedelta(hours=2)).timestamp())
     assert stat["est_bytes"] > 0
-    unused = await coordinator.async_unused_statistics()
+    unused = await coordinator.unused.async_unused_statistics()
     assert [i["statistic_id"] for i in unused["items"]] == ["tibber:old_import"]
 
 
@@ -401,7 +401,7 @@ async def test_a_new_analysis_is_written_and_a_settings_save_alone_is_not(
     store._analysis()  # written
     with patch.object(store._analysis_store, "async_delay_save") as delayed:
         store._analysis_due = None
-        await coordinator.async_run_retention(include_drop=True, include_daily=False)
+        await coordinator.retention.async_run_retention(include_drop=True, include_daily=False)
         store.schedule_save()
         assert delayed.call_count == 0
         await coordinator.async_run_analysis()

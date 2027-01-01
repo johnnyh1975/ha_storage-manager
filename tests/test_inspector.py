@@ -91,12 +91,14 @@ async def test_raw_rows_pages(hass: HomeAssistant, hass_ws_client) -> None:
         hass.states.async_set("sensor.inspect", str(i), {"n": i})
     await async_wait_recording_done(hass)
 
-    page = await coordinator.async_raw_rows("sensor.inspect", "states", None, 4)
+    page = await coordinator.entity_list.async_raw_rows("sensor.inspect", "states", None, 4)
     assert page["kind"] == "states"
     assert [r["state"] for r in page["rows"]] == ["6", "5", "4", "3"]
     assert '"n":6' in page["rows"][0]["attributes"].replace(" ", "")
     assert page["next"] == page["rows"][-1]["ts"]
-    older = await coordinator.async_raw_rows("sensor.inspect", "states", page["next"], 4)
+    older = await coordinator.entity_list.async_raw_rows(
+        "sensor.inspect", "states", page["next"], 4
+    )
     assert [r["state"] for r in older["rows"]] == ["2", "1", "0"]
     assert older["next"] is None
 
@@ -169,14 +171,14 @@ async def test_writers_in_period(hass: HomeAssistant, hass_ws_client) -> None:
     await async_wait_recording_done(hass)
     await coordinator.async_run_analysis()
 
-    result = await coordinator.async_writers(start, time.time() + 1)
+    result = await coordinator.entity_list.async_writers(start, time.time() + 1)
     states = {w["entity_id"]: w for w in result["states"]}
     assert states["sensor.chatty"]["rows"] == 5
     assert states["sensor.chatty"]["bytes"] > 0
     # bytes come from the state part only, not the statistics share
     info = coordinator.store.data.analysis["entities"]["sensor.chatty"]
     info["stat_rows"], info["est_bytes"] = 1000, info["est_state_bytes"] + 10**9
-    again = await coordinator.async_writers(start, time.time() + 1)
+    again = await coordinator.entity_list.async_writers(start, time.time() + 1)
     chatty = next(w for w in again["states"] if w["entity_id"] == "sensor.chatty")
     assert chatty["bytes"] == states["sensor.chatty"]["bytes"]
     assert result["states"][0]["entity_id"] == "sensor.chatty"
@@ -187,8 +189,8 @@ async def test_writers_in_period(hass: HomeAssistant, hass_ws_client) -> None:
 
     # an empty period, and one before anything was written
     with pytest.raises(HomeAssistantError):
-        await coordinator.async_writers(10.0, 10.0)
-    old = await coordinator.async_writers(10.0, 20.0)
+        await coordinator.entity_list.async_writers(10.0, 10.0)
+    old = await coordinator.entity_list.async_writers(10.0, 20.0)
     assert old["states"] == []
     assert old["events"] == []
 
@@ -208,11 +210,11 @@ async def test_detail_says_when_the_analysis_ran(hass: HomeAssistant) -> None:
         "generated_at": 1234.5,
         "entities": {"sensor.a": {"rows": 3}},
     }
-    detail = await coordinator.async_entity_detail("sensor.a")
+    detail = await coordinator.entity_list.async_entity_detail("sensor.a")
     assert detail["analysis_at"] == 1234.5
     assert detail["info"] == {"rows": 3}
     coordinator.store.data.analysis = None
-    assert (await coordinator.async_entity_detail("sensor.a"))["analysis_at"] is None
+    assert (await coordinator.entity_list.async_entity_detail("sensor.a"))["analysis_at"] is None
 
 
 def test_busiest_hour_in_local_time() -> None:

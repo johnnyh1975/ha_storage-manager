@@ -1029,7 +1029,7 @@ class SettingsCopy:
             return None
         size = 0
         if new < days:
-            size = max(0, -int(self._c.retention_whatif([new])[0].get("bytes") or 0))
+            size = max(0, -int(self._c.advice.retention_whatif([new])[0].get("bytes") or 0))
         return {"from": days, "to": new, "purge_on": purge_on, "bytes": size}
 
     def _thinned(self, now: State, target: State) -> Thinned | None:
@@ -1139,7 +1139,7 @@ class SettingsCopy:
             days = target["event_retention"].get(event_type)
             if days is None:
                 continue
-            shown = await self._c.async_set_event_retention(event_type, days, dry_run=True)
+            shown = await self._c.event_retention.async_set(event_type, days, dry_run=True)
             if shown["rows"]:
                 events[event_type] = days
                 event_items.append(
@@ -1172,7 +1172,7 @@ class SettingsCopy:
             "events": event_items,
             "bytes": size,
             "safety": (
-                await self._c.async_safety_plan(delete_bytes=size, undo=planned)
+                await self._c.safety.async_safety_plan(delete_bytes=size, undo=planned)
                 if deletes
                 else None
             ),
@@ -1268,8 +1268,8 @@ class SettingsCopy:
             if days := target["event_retention"].get(event_type):
                 data.event_retention[event_type] = days
         data.kept_files = list(target["kept_files"])
-        self._c.set_kind_rules({k: target["kind_rules"].get(k) for k in advisor.KINDS})
-        self._c.set_kind_auto({k: k in target["kind_auto"] for k in advisor.KINDS})
+        self._c.advice.set_kind_rules({k: target["kind_rules"].get(k) for k in advisor.KINDS})
+        self._c.advice.set_kind_auto({k: k in target["kind_auto"] for k in advisor.KINDS})
         for entity_id in touched:
             self._c.tiers.set_tier(entity_id, self._tier(target, entity_id), settle=False)
             data.dismissed.pop(entity_id, None)
@@ -1339,7 +1339,7 @@ class SettingsCopy:
         else:
             result["packages_missing"] = not await c.async_sync_package()
         for event_type, days in plan.events.items():
-            done = await c.async_set_event_retention(event_type, days)
+            done = await c.event_retention.async_set(event_type, days)
             if done["blocked"]:
                 events_blocked.append(
                     {"event_type": event_type, "reason": done["blocked"]["reason"]}
@@ -1348,10 +1348,10 @@ class SettingsCopy:
             small: Any = dict(target["small_backups"])
             if not small["agents"]:
                 del small["agents"]  # none chosen: this device
-            c.configure_small_backups(small)
+            c.small_backups.configure(small)
         c.invalidate()
         await c.async_refresh()
-        result["restart_required"] = c.recorder_status()["restart_required"]
+        result["restart_required"] = c.recorder_settings.status()["restart_required"]
         await c.store.async_save()
         if "options" in changed:
             # last: another hour for the analysis reloads the integration

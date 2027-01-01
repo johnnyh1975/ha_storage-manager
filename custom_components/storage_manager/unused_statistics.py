@@ -220,7 +220,7 @@ class UnusedStatistics:
         return {
             "stats_off": data.stats_off,
             "packages_missing": not written,
-            "restart_required": self._c.recorder_status()["restart_required"],
+            "restart_required": self._c.recorder_settings.status()["restart_required"],
         }
 
     async def async_summary(self) -> Amount | None:

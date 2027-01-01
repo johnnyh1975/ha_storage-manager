@@ -151,7 +151,9 @@ async def test_attribute_template(hass: HomeAssistant, hass_ws_client) -> None:
         )
     }
     with patch.object(coordinator.usage, "async_get", AsyncMock(return_value=usage)):
-        result = await coordinator.async_attribute_template("sensor.weather", ["forecast"])
+        result = await coordinator.entity_list.async_attribute_template(
+            "sensor.weather", ["forecast"]
+        )
         assert [s["type"] for s in result["switch"]] == [
             "dashboard",
             "statistics_card",
@@ -161,9 +163,9 @@ async def test_attribute_template(hass: HomeAssistant, hass_ws_client) -> None:
         assert result["taken"] == ["sensor.weather_history"]
         assert result["packages"] is False
         with pytest.raises(HomeAssistantError):
-            await coordinator.async_attribute_template("sensor.nope", [])
+            await coordinator.entity_list.async_attribute_template("sensor.nope", [])
         with pytest.raises(HomeAssistantError):
-            await coordinator.async_attribute_template("sensor.weather", ["missing"])
+            await coordinator.entity_list.async_attribute_template("sensor.weather", ["missing"])
         client = await hass_ws_client(hass)
         msg = await _ws(
             client,
@@ -177,7 +179,7 @@ async def test_attribute_template(hass: HomeAssistant, hass_ws_client) -> None:
     assert "(Verlauf)" in msg["result"]["yaml"]
     assert "template" in yaml.safe_load(msg["result"]["yaml"])
     with patch.object(coordinator.usage, "async_get", AsyncMock(return_value={})):
-        result = await coordinator.async_attribute_template("sensor.weather", [])
+        result = await coordinator.entity_list.async_attribute_template("sensor.weather", [])
     assert result["switch"] == []
 
 
@@ -398,5 +400,5 @@ async def test_lost_store_adopts_the_copies(hass: HomeAssistant) -> None:
     adopted = coordinator.store.data.lean_templates["sensor.weather"]
     assert adopted["blocks"] == blocks and adopted["excluded_by_us"] is True
     # the next write keeps them
-    await coordinator.async_apply_settings(settings={})
+    await coordinator.recorder_settings.async_apply(settings={})
     assert yaml.safe_load(package.read_text(encoding="utf-8"))["template"] == blocks

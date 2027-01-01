@@ -142,7 +142,7 @@ async def test_disabling_watches_the_working_neighbours(
 ) -> None:
     """Disable, a neighbour fails, the hint comes; enabling again ends it."""
     coordinator, ids = await _neighbours(hass)
-    coordinator.disable_entities([ids["dead"], "sensor.yaml_only"])
+    coordinator.dead.disable([ids["dead"], "sensor.yaml_only"])
     [started] = coordinator.store.data.post_disable
     # only the neighbour that worked: not the one already down, the disabled one
     # or the other entity disabled in the same action
@@ -185,7 +185,7 @@ async def test_disabling_watches_the_working_neighbours(
 
     # dismissing from the panel ends a watch as well
     hass.states.async_set(ids["works"], "22")
-    coordinator.disable_entities([ids["dead"]])
+    coordinator.dead.disable([ids["dead"]])
     [again] = coordinator.store.data.post_disable
     client = await hass_ws_client(hass)
     msg = await _ws(client, {"type": f"{DOMAIN}/watch_dismiss", "watch_id": again["id"]})
@@ -204,7 +204,7 @@ async def test_a_neighbour_not_yet_set_up_at_the_start_stays_watched(
     state, counted as removed and was dropped from the watch for good.
     """
     coordinator, ids = await _neighbours(hass)
-    coordinator.disable_entities([ids["dead"]])
+    coordinator.dead.disable([ids["dead"]])
     [started] = coordinator.store.data.post_disable
     hass.states.async_remove(ids["works"])
     hass.set_state(CoreState.starting)
@@ -218,7 +218,7 @@ async def test_a_neighbour_not_yet_set_up_at_the_start_stays_watched(
 async def test_panel_enables_a_watch_again(hass: HomeAssistant, hass_ws_client) -> None:
     """The panel's button enables the entities of a watch; unknown ids do nothing."""
     coordinator, ids = await _neighbours(hass)
-    coordinator.disable_entities([ids["dead"]])
+    coordinator.dead.disable([ids["dead"]])
     [started] = coordinator.store.data.post_disable
     client = await hass_ws_client(hass)
     msg = await _ws(client, {"type": f"{DOMAIN}/watch_enable", "watch_id": "nope"})
@@ -231,12 +231,12 @@ async def test_panel_enables_a_watch_again(hass: HomeAssistant, hass_ws_client) 
 async def test_enabling_by_hand_leaves_the_watch(hass: HomeAssistant) -> None:
     """Entities enabled again leave their watch; an empty watch ends."""
     coordinator, ids = await _neighbours(hass)
-    coordinator.disable_entities([ids["dead"], ids["other_dead"]])
+    coordinator.dead.disable([ids["dead"], ids["other_dead"]])
     [started] = coordinator.store.data.post_disable
     assert sorted(started["disabled"]) == sorted([ids["dead"], ids["other_dead"]])
-    await coordinator.async_enable_dead([ids["dead"]])
+    await coordinator.dead.async_enable([ids["dead"]])
     assert coordinator.store.data.post_disable[0]["disabled"] == [ids["other_dead"]]
-    await coordinator.async_enable_dead([ids["other_dead"]])
+    await coordinator.dead.async_enable([ids["other_dead"]])
     assert coordinator.store.data.post_disable == []
 
 
@@ -244,14 +244,14 @@ async def test_no_working_neighbour_no_watch(hass: HomeAssistant) -> None:
     """Without a working neighbour nothing is watched."""
     coordinator, ids = await _neighbours(hass)
     hass.states.async_set(ids["works"], "unknown")
-    coordinator.disable_entities([ids["dead"]])
+    coordinator.dead.disable([ids["dead"]])
     assert coordinator.store.data.post_disable == []
 
 
 async def test_watch_ends_after_14_days(hass: HomeAssistant) -> None:
     """Quiet watches end after 14 days; an open hint stays until it is answered."""
     coordinator, ids = await _neighbours(hass)
-    coordinator.disable_entities([ids["dead"]])
+    coordinator.dead.disable([ids["dead"]])
     [started] = coordinator.store.data.post_disable
     now = time.time()
     started["at"] = now - 15 * 86400
@@ -300,14 +300,14 @@ async def test_neighbours_by_device(hass: HomeAssistant) -> None:
     via = add("child_temp", child.id, "21")
     add("other_temp", other.id, "19")
     add("plug_ours", plug.id, "1", platform=DOMAIN)
-    coordinator.disable_entities([dead])
+    coordinator.dead.disable([dead])
     [started] = coordinator.store.data.post_disable
     assert set(started["watched"]) == {power, via}
     assert started["title"] == "Plug"
     # two actions in the same second get different ids
     with patch.object(watch.time, "time", return_value=started["at"]):
         er.async_get(hass).async_update_entity(dead, disabled_by=None)
-        coordinator.disable_entities([dead])
+        coordinator.dead.disable([dead])
     assert len({w["id"] for w in coordinator.store.data.post_disable}) == 2
 
 
@@ -346,7 +346,7 @@ async def test_hub_device_watches_only_itself(hass: HomeAssistant) -> None:
             **_via(dev_reg, bridge),
         )
         add(f"d{i}_battery", device.id, "80")
-    coordinator.disable_entities([version])
+    coordinator.dead.disable([version])
     [started] = coordinator.store.data.post_disable
     assert set(started["watched"]) == {state}
 
@@ -355,7 +355,7 @@ async def test_hub_device_watches_only_itself(hass: HomeAssistant) -> None:
     coordinator.store.data.post_disable.clear()
     for i in range(watch.ENTRY_MAX + 1):
         add(f"bridge_extra{i}", bridge.id, "1")
-    coordinator.disable_entities([version])
+    coordinator.dead.disable([version])
     assert coordinator.store.data.post_disable == []
 
 
@@ -389,7 +389,7 @@ async def test_devices_as_a_collection(hass: HomeAssistant) -> None:
         SimpleNamespace(id=child.id, via_device_id=plug.id),
     ]
     with patch.object(dev_reg, "devices", listed):
-        coordinator.disable_entities([dead])
+        coordinator.dead.disable([dead])
     [started] = coordinator.store.data.post_disable
     assert set(started["watched"]) == {temp}
 
@@ -407,7 +407,7 @@ async def test_hub_without_device_is_not_watched(hass: HomeAssistant) -> None:
         ).entity_id
         hass.states.async_set(entity_id, "1")
         ids.append(entity_id)
-    coordinator.disable_entities([ids[0]])
+    coordinator.dead.disable([ids[0]])
     assert coordinator.store.data.post_disable == []
 
 
@@ -426,7 +426,7 @@ async def test_names_are_shortened(hass: HomeAssistant) -> None:
 async def test_issues_are_cleared(hass: HomeAssistant) -> None:
     """Removing the integration clears the post-disable hints too."""
     coordinator, ids = await _neighbours(hass)
-    coordinator.disable_entities([ids["dead"]])
+    coordinator.dead.disable([ids["dead"]])
     [started] = coordinator.store.data.post_disable
     now = time.time()
     started["at"] = now - 5 * H

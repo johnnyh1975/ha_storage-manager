@@ -168,7 +168,7 @@ async def async_plan(
     hass: HomeAssistant, coordinator: StorageCoordinator, *, keep_statistics: bool = True
 ) -> Plan:
     """The include plan for the running instance."""
-    listing = await coordinator.async_entity_rows()
+    listing = await coordinator.entity_list.async_entity_rows()
     copies = {
         entity_id
         for entry in coordinator.lean_templates.summary().values()

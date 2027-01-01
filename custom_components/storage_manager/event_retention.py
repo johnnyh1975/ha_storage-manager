@@ -98,7 +98,7 @@ class EventRetention:
             "rows": rows,
             "bytes": estimate,
             "safety": (
-                await self._c.async_safety_plan(
+                await self._c.safety.async_safety_plan(
                     delete_bytes=estimate,
                     undo=undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP]),
                 )
@@ -179,7 +179,9 @@ class EventRetention:
             try:
                 max_id = await database.async_max_event_id(self._c.hass)
                 planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
-                chain = await self._c.async_safety(skip_backup=planned, delete_bytes=estimate)
+                chain = await self._c.safety.async_safety(
+                    skip_backup=planned, delete_bytes=estimate
+                )
                 if planned:
                     spec = undo.Spec(
                         event_types=[event_type], events_max_id=max_id, events_before=before

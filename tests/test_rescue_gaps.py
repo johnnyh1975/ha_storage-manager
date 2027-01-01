@@ -80,12 +80,12 @@ async def test_every_hour_keeps_its_use(hass: HomeAssistant, start: int, sums: A
     coordinator = (await setup_entry(hass)).runtime_data
     await _now(hass, start, sums)
     old = (await _hours(hass, METER), await _hours(hass, TEMP))
-    preview = await coordinator.async_rescue_preview(DAMAGED)
+    preview = await coordinator.rescue.async_preview(DAMAGED)
     # the hours behind the last one of now are not touched
     assert preview["hours"] == 2 * 60 and preview["statistics"] == 2 and preview["meters"] == 1
     assert [i["rows"] for i in preview["items"]] == [60, 60]
     assert (await _hours(hass, METER), await _hours(hass, TEMP)) == old
-    result = await coordinator.async_rescue(preview["id"])
+    result = await coordinator.rescue.async_bring(preview["id"])
     assert (result["done"], result["hours"], result["statistics"]) == (True, 120, 2)
     meter = await _hours(hass, METER)
     assert [r[0] for r in meter] == [start + h * HOUR for h in range(97)]
@@ -93,10 +93,10 @@ async def test_every_hour_keeps_its_use(hass: HomeAssistant, start: int, sums: A
     means = [r[2] for r in await _hours(hass, TEMP)]
     assert means == [5.0 if h in KEPT else 20.0 for h in range(97)]
     # nothing left to bring
-    assert (await coordinator.async_rescue_preview(DAMAGED))["hours"] == 0
-    shown = await coordinator.async_undo_preview(result["undo"]["id"])
+    assert (await coordinator.rescue.async_preview(DAMAGED))["hours"] == 0
+    shown = await coordinator.undo.async_preview(result["undo"]["id"])
     assert shown["rescued"]["hours"] == 120
-    assert (await coordinator.async_undo(result["undo"]["id"]))["removed"] == 120
+    assert (await coordinator.undo.async_undo(result["undo"]["id"]))["removed"] == 120
     assert (await _hours(hass, METER), await _hours(hass, TEMP)) == old
 
 
@@ -104,9 +104,9 @@ async def test_another_unit_of_the_same_kind(hass: HomeAssistant, start: int) ->
     """A meter that counts in Wh today gets the copy's kWh converted."""
     coordinator = (await setup_entry(hass)).runtime_data
     await _now(hass, start, lambda h: h / 2, unit="Wh", factor=1000)
-    preview = await coordinator.async_rescue_preview(DAMAGED)
+    preview = await coordinator.rescue.async_preview(DAMAGED)
     assert preview["left"] == {} and preview["converted"] == 1
-    await coordinator.async_rescue(preview["id"])
+    await coordinator.rescue.async_bring(preview["id"])
     meter = await _hours(hass, METER)
     assert len(meter) == 97 and set(_steps(meter)) == {500.0}
 
@@ -115,17 +115,17 @@ async def test_a_gap_that_changed_since_the_preview(hass: HomeAssistant, start: 
     """One place is no longer as shown: the statistic is left alone as a whole."""
     coordinator = (await setup_entry(hass)).runtime_data
     await _now(hass, start, lambda h: h / 2)
-    preview = await coordinator.async_rescue_preview(DAMAGED)
+    preview = await coordinator.rescue.async_preview(DAMAGED)
     await _sql(
         hass,
         "UPDATE statistics SET sum = sum + 3 WHERE sum IS NOT NULL AND start_ts >= :s",
         s=float(start + 80 * HOUR),
     )
     old = await _hours(hass, METER)
-    result = await coordinator.async_rescue(preview["id"])
+    result = await coordinator.rescue.async_bring(preview["id"])
     assert (result["statistics"], result["changed"]) == (1, 1)
     assert await _hours(hass, METER) == old
-    await coordinator.async_undo(result["undo"]["id"])
+    await coordinator.undo.async_undo(result["undo"]["id"])
     assert await _hours(hass, METER) == old
 
 
@@ -138,7 +138,7 @@ async def test_a_gap_without_a_total_at_its_edge(hass: HomeAssistant, start: int
         "UPDATE statistics SET sum = NULL WHERE sum IS NOT NULL AND start_ts = :s",
         s=float(start + 59 * HOUR),
     )
-    items = (await coordinator.async_rescue_preview(DAMAGED))["items"]
+    items = (await coordinator.rescue.async_preview(DAMAGED))["items"]
     assert {i["statistic_id"]: i["rows"] for i in items} == {METER: 40, TEMP: 60}
 
 
@@ -149,7 +149,7 @@ async def test_a_gap_the_copy_does_not_know(hass: HomeAssistant, start: int) -> 
     path = Path(hass.config.path(DAMAGED))
     path.unlink()
     _old_file(path, 50, ends=start + 50 * HOUR)
-    preview = await coordinator.async_rescue_preview(DAMAGED)
+    preview = await coordinator.rescue.async_preview(DAMAGED)
     assert [i["rows"] for i in preview["items"]] == [40, 40]
 
 
@@ -161,15 +161,17 @@ async def test_undo_of_a_gap_after_a_crash(
     coordinator = (await setup_entry(hass)).runtime_data
     await _now(hass, start, lambda h: (h - 40) / 2 if h < 80 else (h - 80) / 2)
     old = (await _hours(hass, METER), await _hours(hass, TEMP))
-    result = await coordinator.async_rescue((await coordinator.async_rescue_preview(DAMAGED))["id"])
+    result = await coordinator.rescue.async_bring(
+        (await coordinator.rescue.async_preview(DAMAGED))["id"]
+    )
     details = coordinator.store.data.history[-1]["details"]
     entry = next(k for k in details["written"] if ":" in k).split(":")[0]
     if not committed:
-        await coordinator.async_undo(result["undo"]["id"])
+        await coordinator.undo.async_undo(result["undo"]["id"])
         assert (await _hours(hass, METER), await _hours(hass, TEMP)) == old
     details["written"] = {k: v for k, v in details["written"].items() if k.split(":")[0] != entry}
     details["open"] = int(entry)
-    await coordinator.async_undo(result["undo"]["id"])
+    await coordinator.undo.async_undo(result["undo"]["id"])
     assert (await _hours(hass, METER), await _hours(hass, TEMP)) == old
 
 

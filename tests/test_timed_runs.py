@@ -19,14 +19,17 @@ def _coordinator(**options: Any) -> MagicMock:
     c.database_ready = True
     for name in (
         "async_start_database",
-        "async_sweep_statistics_off",
-        "async_prune_undo",
-        "async_keep_standard",
         "async_nightly",
-        "async_influx_tick",
     ):
         setattr(c, name, AsyncMock(__name__=name))
-    c.influx.archive.async_run = AsyncMock()
+    for service, name in (
+        (c.unused, "async_sweep_statistics_off"),
+        (c.undo_files, "async_prune"),
+        (c.standard_run, "async_run"),
+        (c.influx, "async_tick"),
+        (c.influx.archive, "async_run"),
+    ):
+        setattr(service, name, AsyncMock(__name__=name))
     return c
 
 
@@ -42,11 +45,11 @@ async def test_a_failed_archive_run_is_logged(caplog: pytest.LogCaptureFixture) 
 async def test_the_start_goes_on_to_influxdb(caplog: pytest.LogCaptureFixture) -> None:
     """Statistics that could not be cleared and a failing InfluxDB stop neither step."""
     c = _coordinator()
-    c.async_sweep_statistics_off.side_effect = ZeroDivisionError
-    c.async_influx_tick.side_effect = ZeroDivisionError
+    c.unused.async_sweep_statistics_off.side_effect = ZeroDivisionError
+    c.influx.async_tick.side_effect = ZeroDivisionError
     await TimedRuns(c).async_database_start()
     assert "Clearing switched-off statistics failed" in caplog.text
-    c.async_influx_tick.assert_awaited_once()
+    c.influx.async_tick.assert_awaited_once()
     assert "The hourly run for InfluxDB failed" in caplog.text
 
 
@@ -55,5 +58,5 @@ async def test_the_start_without_a_database_clears_nothing() -> None:
     c = _coordinator()
     c.database_ready = False
     await TimedRuns(c).async_database_start()
-    c.async_sweep_statistics_off.assert_not_awaited()
-    c.async_influx_tick.assert_not_awaited()
+    c.unused.async_sweep_statistics_off.assert_not_awaited()
+    c.influx.async_tick.assert_not_awaited()

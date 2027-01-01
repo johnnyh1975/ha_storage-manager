@@ -235,9 +235,9 @@ async def test_cleanup_with_preview(hass: HomeAssistant, hass_ws_client) -> None
     assert preview["safety"]["backup"]["action"] == "not_needed"
     # their size counts for the free space the run needs
     with patch.object(
-        coordinator, "async_safety_plan", wraps=coordinator.async_safety_plan
+        coordinator.safety, "async_safety_plan", wraps=coordinator.safety.async_safety_plan
     ) as plan:
-        await coordinator.async_preview(["unused_attributes"])
+        await coordinator.cleanup.async_preview(["unused_attributes"])
     assert plan.await_args.kwargs["delete_bytes"] == 1024**2
     assert await _one(hass, Q_LOOSE) >= 40
 
@@ -285,7 +285,7 @@ async def test_action_without_an_analysis(hass: HomeAssistant) -> None:
     coordinator = entry.runtime_data
     coordinator.store.data.analysis = None
     await _insert_loose(hass, 3)
-    result = await coordinator.async_clean(["unused_attributes"])
+    result = await coordinator.cleanup.async_clean(["unused_attributes"])
     log = coordinator.store.data.history[-1]
     assert log["details"]["deleted"]["unused_attribute_rows"] >= 3
     assert result["results"]["unused_attributes"] >= 300
@@ -303,7 +303,7 @@ async def test_with_other_targets_undo_still_works(hass: HomeAssistant) -> None:
     await _insert_loose(hass, 4)
     await coordinator.async_run_analysis()
     assert "sensor.old" in coordinator.findings.orphans()["entities"]
-    plan = await coordinator.async_preview(["orphans", "unused_attributes"])
+    plan = await coordinator.cleanup.async_preview(["orphans", "unused_attributes"])
     assert plan["safety"]["backup"]["action"] == "undo"
     q_old = (
         "SELECT COUNT(*) FROM states s JOIN states_meta m ON m.metadata_id = s.metadata_id "
@@ -311,12 +311,12 @@ async def test_with_other_targets_undo_still_works(hass: HomeAssistant) -> None:
     )
     had = await _one(hass, q_old, e="sensor.old")
     assert had >= 4
-    result = await coordinator.async_clean(["orphans", "unused_attributes"])
+    result = await coordinator.cleanup.async_clean(["orphans", "unused_attributes"])
     await async_wait_recording_done(hass)
     assert result["undo"]
     assert await _one(hass, q_old, e="sensor.old") == 0
     assert await _one(hass, Q_LOOSE) == 0
-    await coordinator.async_undo(result["undo"]["id"])
+    await coordinator.undo.async_undo(result["undo"]["id"])
     await async_wait_recording_done(hass)
     assert await _one(hass, q_old, e="sensor.old") == had
     assert await _one(hass, Q_BROKEN) == 0
@@ -330,7 +330,7 @@ async def test_a_stopped_safety_check_deletes_nothing(hass: HomeAssistant) -> No
     with patch.object(
         safety, "async_run", AsyncMock(side_effect=safety.SafetyError("corrupt", "x"))
     ):
-        result = await coordinator.async_clean(["unused_attributes"])
+        result = await coordinator.cleanup.async_clean(["unused_attributes"])
     assert result["blocked"]["reason"] == "corrupt"
     assert await _one(hass, Q_LOOSE) >= 3
 
@@ -432,7 +432,7 @@ async def test_a_failed_chunk_forgets_and_reports(hass: HomeAssistant) -> None:
         patch.object(coordinator, "schedule_reanalysis") as again,
         pytest.raises(HomeAssistantError, match="connection lost"),
     ):
-        await coordinator.async_clean(["unused_attributes"])
+        await coordinator.cleanup.async_clean(["unused_attributes"])
     assert gone
     again.assert_called_once()
     # forgotten also for the chunk whose end is not known
@@ -460,7 +460,7 @@ async def test_their_space_is_not_charged_to_the_rest(hass: HomeAssistant) -> No
         return real(*args)
 
     with patch.object(database, "_table_sizes", sizes):
-        await coordinator.async_clean(["unused_attributes"])
+        await coordinator.cleanup.async_clean(["unused_attributes"])
         await hass.async_block_till_done(wait_background_tasks=True)
     assert forced
     if get_instance(hass).dialect_name == "sqlite":
@@ -510,7 +510,7 @@ async def _clean_or_stuck(coordinator: Any) -> str:
     """One cleanup: "done", or "stuck" with that error; never an endless wait."""
     async with asyncio.timeout(20):
         try:
-            await coordinator.async_clean(["unused_attributes"])
+            await coordinator.cleanup.async_clean(["unused_attributes"])
         except HomeAssistantError as err:
             assert str(err) == "recorder_stuck"
             return "stuck"
@@ -554,7 +554,7 @@ async def test_the_result_counts_each_byte_once(hass: HomeAssistant) -> None:
         results["repack"] = 10**12
 
     with patch.object(coordinator.cleanup, "_clean_repack", repacked):
-        result = await coordinator.async_clean(["unused_attributes", "repack"])
+        result = await coordinator.cleanup.async_clean(["unused_attributes", "repack"])
     assert result["results"]["unused_attributes"] > 0
     assert result["freed"] == 10**12
     assert coordinator.store.data.history[-1]["freed_bytes"] == 10**12

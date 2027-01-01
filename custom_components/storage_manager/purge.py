@@ -67,7 +67,7 @@ class Purge:
         async with self._c.lock:
             try:
                 planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
-                chain = await self._c.async_safety(
+                chain = await self._c.safety.async_safety(
                     skip_backup=skip_backup or planned, delete_bytes=expected
                 )
                 if planned:

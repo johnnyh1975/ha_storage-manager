@@ -149,15 +149,15 @@ async def test_unknown_schema_switches_functions_off(hass: HomeAssistant) -> Non
         coordinator.schema = bad
         with pytest.raises(HomeAssistantError, match="schema_unknown"):
             await coordinator.async_run_analysis()
-        result = await coordinator.async_clean(["orphans"])
+        result = await coordinator.cleanup.async_clean(["orphans"])
         assert result["blocked"] == {"reason": "schema_unknown", "detail": "states.state_id"}
         with patch.object(coordinator.statistics_age, "status", return_value={"active": True}):
             deleted = AsyncMock()
             with patch.object(coordinator.statistics_age, "async_delete", deleted):
-                assert await coordinator.async_run_statistics_age() == 0
+                assert await coordinator.statistics_age.async_run() == 0
             deleted.assert_not_awaited()
         # files are no business of the schema
-        files = await coordinator.async_clean(["files"])
+        files = await coordinator.cleanup.async_clean(["files"])
         assert files["blocked"] is None
 
         repairs.async_update_issues(hass, coordinator)

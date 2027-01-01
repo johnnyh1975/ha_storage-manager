@@ -749,7 +749,7 @@ class InfluxArchive:
             "no_statistics": [e for e in by_size if e not in lasting][:NAMES],
             "dashboards": sum(bool(u.dashboards or u.dashboard_cards) for u in usage.values()),
             "keep": self._data["keep"],
-            "safety": await self._c.async_safety_plan(delete_bytes=total, undo=planned)
+            "safety": await self._c.safety.async_safety_plan(delete_bytes=total, undo=planned)
             if plan
             else None,
         }

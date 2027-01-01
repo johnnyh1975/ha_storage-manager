@@ -164,7 +164,7 @@ async def test_every_hour_arrives_once(hass: HomeAssistant, server: FakeInflux, 
     assert len(held["sensor.power"]) == HOURS + 1 and len(held["sensor.meter"]) == HOURS
     assert data["copied_to"] == now + HOUR
     # InfluxDB reaches further back than Home Assistant now
-    copy = (await c.async_influx_status())["copy"]
+    copy = (await c.influx.async_status())["copy"]
     assert (copy["since"], copy["first"]) == (now - HOURS * HOUR, now - 900 * HOUR)
     # and a restart forgets nothing of it
     again = ManagerData.from_dict(json.loads(json.dumps(c.store.data.as_dict())))
@@ -191,7 +191,7 @@ async def test_goes_on_after_an_outage(hass: HomeAssistant, server: FakeInflux, 
     first = sum(server.writes)
     assert 0 < first < HOURS
     with patch.object(influx.InfluxClient, "async_version", side_effect=InfluxError("denied")):
-        status = await c.async_influx_status()
+        status = await c.influx.async_status()
     assert status["server"]["error"] == "denied" and status["copy"]["error"] == "unreachable"
     assert not c.influx.failing_long()
     data["failed_since"] = time.time() - 25 * HOUR
@@ -234,7 +234,7 @@ async def test_server_that_deletes(hass: HomeAssistant, server: FakeInflux, c) -
     data = await _run(c)
     assert 235 <= data["hours"] <= 240 and data["error"] is None
     assert len(server.data["ha"]["sensor.power"]) == data["hours"]
-    shown = (await c.async_influx_status())["server"]
+    shown = (await c.influx.async_status())["server"]
     assert (shown["keeps"], shown["keeps_known"]) == (10 * 24 * HOUR, True)
 
 
@@ -242,13 +242,13 @@ async def test_a_server_that_does_not_say_how_long_it_keeps(
     hass: HomeAssistant, server: FakeInflux, c
 ) -> None:
     """Version 2 with api_version 1: unknown, also while it is away, and not for ever."""
-    shown = (await c.async_influx_status())["server"]
+    shown = (await c.influx.async_status())["server"]
     assert (shown["keeps"], shown["keeps_known"]) == (None, True)
     with patch.object(influx.InfluxClient, "async_version", return_value="2.10.3"):
-        shown = (await c.async_influx_status())["server"]
+        shown = (await c.influx.async_status())["server"]
         assert (shown["keeps"], shown["keeps_known"]) == (None, False)
     await server.stop()
-    shown = (await c.async_influx_status())["server"]
+    shown = (await c.influx.async_status())["server"]
     assert (shown["error"], shown["keeps_known"]) == ("unreachable", False)
 
 
@@ -306,11 +306,11 @@ async def test_hourly_run(hass: HomeAssistant, server: FakeInflux, c) -> None:
             (time.time() - 27 * HOUR, 12, True),
         ):
             c.store.data.influx["checked_at"] = checked
-            await c.async_influx_tick(noon.replace(hour=hour))
+            await c.influx.async_tick(noon.replace(hour=hour))
             assert start.call_args.kwargs == {"full": full}
         c.store.data.influx["mode"] = "chosen"
         with patch.object(c.influx, "async_follow_choice", side_effect=OSError):
-            await c.async_influx_tick(noon)
+            await c.influx.async_tick(noon)
         assert start.call_count == 5
 
 
@@ -421,7 +421,7 @@ async def test_choice(hass: HomeAssistant, server: FakeInflux, hass_ws_client) -
 
     # an entity that comes to the area later comes along by itself
     er.async_get(hass).async_update_entity("sensor.other", area_id=ids["kitchen"])
-    await c.async_influx_tick(dt_util.now())
+    await c.influx.async_tick(dt_util.now())
     assert "sensor.other" in file.read_text()
     # connection removed: the filter alone would start the integration again
     await hass.config_entries.async_remove(
@@ -438,7 +438,7 @@ async def test_choice_by_hand(hass: HomeAssistant, server: FakeInflux) -> None:
     _connected(hass, server)
 
     async def choose() -> dict[str, Any]:
-        status = await c.async_influx_choose("chosen", ["sensor.a"], [], [], dry_run=False)
+        status = await c.influx.async_choose("chosen", ["sensor.a"], [], [], dry_run=False)
         return status["choice"]
 
     status = await choose()
@@ -466,7 +466,7 @@ async def test_home_assistant_takes_the_filter(hass: HomeAssistant, server: Fake
     await c.influx.async_connect(copy=False, url=server.url, verify_ssl=True, database="ha")
     theirs = hass.config_entries.async_entries("influxdb")[0]
     assert theirs.state is ConfigEntryState.LOADED
-    await c.async_influx_choose("chosen", ["sensor.a"], [], [], dry_run=False)
+    await c.influx.async_choose("chosen", ["sensor.a"], [], [], dry_run=False)
     assert theirs.state is ConfigEntryState.LOADED
     kept = file.read_text()
 
@@ -477,7 +477,7 @@ async def test_home_assistant_takes_the_filter(hass: HomeAssistant, server: Fake
         patch.object(hass.config_entries, "async_reload", side_effect=refused) as reload,
         pytest.raises(InfluxError, match="influx_filter"),
     ):
-        await c.async_influx_choose("chosen", ["sensor.b"], [], [], dry_run=False)
+        await c.influx.async_choose("chosen", ["sensor.b"], [], [], dry_run=False)
     assert file.read_text() == kept and reload.await_count == 2
     assert c.store.data.influx["entities"] == ["sensor.a"]
     object.__setattr__(theirs, "state", ConfigEntryState.LOADED)
@@ -496,7 +496,7 @@ async def test_a_chosen_entity_is_renamed(
     _connected(hass, server)
     reg = er.async_get(hass)
     old = reg.async_get_or_create("sensor", "demo", "1", suggested_object_id="old").entity_id
-    await c.async_influx_choose("chosen", [old], [], [], dry_run=False)
+    await c.influx.async_choose("chosen", [old], [], [], dry_run=False)
     with patch.object(influx, "RENAMES_PAUSE", 0):
         reg.async_update_entity(old, new_entity_id="sensor.new")
         await hass.async_block_till_done(wait_background_tasks=True)
@@ -535,7 +535,7 @@ async def test_connect_from_the_panel(
     await c.influx.setup.async_wait()
     await c.influx._task
     assert len(server.data["home_assistant"]["sensor.power"]) == 30
-    status = await c.async_influx_status()
+    status = await c.influx.async_status()
     assert status["server"]["version"] == "1.13.2" and status["copy"]["hours"] == 30
 
 
@@ -551,7 +551,7 @@ async def test_connection_from_yaml(hass: HomeAssistant, server: FakeInflux) -> 
         with patch.object(
             influx, "async_get_integration", return_value=AsyncMock(config_flow=dialog)
         ):
-            status = await c.async_influx_status()
+            status = await c.influx.async_status()
         assert status["connected"] and status["server"]["database"] == "ha"
         assert (status["sending"], status["restart"]) == expected
 

@@ -107,7 +107,7 @@ class Outlook:
         # what is gone from Home Assistant writes nothing more, its rows stay until cleaned
         windows = {e: window(e) for e in entities if e in known}
         advised = dict(windows)
-        for entity_id, advice in (await c.async_advice()).items():
+        for entity_id, advice in (await c.advice.async_advice()).items():
             action = advice.get("action")
             if action and not advice.get("conflict") and entity_id in advised:
                 advised[entity_id] = _window(action, action == "excluded", standard)
