@@ -210,7 +210,9 @@ async def test_size_and_growth(hass: HomeAssistant, server: FakeInflux, c) -> No
     end = dt_util.utc_from_timestamp(now - 2 * DAY)
     server.shards = {"1": (start.isoformat(), end.isoformat(), 70_000)}
     data.update(sizes=[])
-    assert (await c.async_influx_status())["size"]["per_day"] == pytest.approx(10_000)
+    size = (await c.async_influx_status())["size"]
+    assert size["per_day"] == pytest.approx(10_000)
+    assert size["per_year"] == pytest.approx(3_650_000)
 
     data.update(sizes=[[now - (8 - d) * DAY, 1000.0 * d] for d in range(8)])
     data["steady_since"] = now - 9 * DAY
@@ -220,7 +222,8 @@ async def test_size_and_growth(hass: HomeAssistant, server: FakeInflux, c) -> No
     assert size["bytes"] == 8000 and size["per_day"] == pytest.approx(1000, rel=0.01)
     # what is deleted after a while does not grow by the year
     server.retention = "720h0m0s"
-    assert (await c.async_influx_status())["size"]["per_day"] is None
+    size = (await c.async_influx_status())["size"]
+    assert size["per_day"] is None and size["per_year"] is None
     # another database begins anew
     server.data["two"] = {}
     entry = hass.config_entries.async_entries("influxdb")[0]
@@ -255,6 +258,9 @@ async def test_send_less_and_back(
     assert "exclude" not in lines
     sparse = status["sparse"]
     assert sparse["on"] and sparse["before"] == pytest.approx(1000, rel=0.01)
+    # 0.23 stays away: two attributes of the entity, one of which only describes it
+    assert sparse["year"] == pytest.approx(365_000, rel=0.01)
+    assert sparse["year_less"] == pytest.approx(281_000, rel=0.01)
     assert sparse["now"] is None and sparse["measured_at"] - now == pytest.approx(7 * DAY, abs=60)
 
     server.lines.clear()

@@ -45,6 +45,9 @@ class Saving(TypedDict):
     # bytes a day
     before: float | None
     now: float | None
+    # bytes a year: as it is, and with the switch on, as expected
+    year: float | None
+    year_less: float | None
     # when that is known
     measured_at: float | None
     # the lines to write by hand
@@ -64,6 +67,7 @@ class Size(TypedDict):
     bytes: float
     at: float
     per_day: float | None
+    per_year: float | None
 
 
 class Server(TypedDict):

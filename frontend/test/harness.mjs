@@ -146,9 +146,10 @@ if (params.get("supervisor")) {
 if (params.get("unknown")) {
   const d = fixtures.overview.data;
   Object.assign(d.database, { size: null, analysis_at: null, freelist_bytes: null, orphan_entities: null, orphan_entity_bytes: null, orphan_statistics: null, obsolete: null, repack: null });
-  Object.assign(d.forecast, { days_until_full: null, growth_per_day: null, growth_low: null, growth_high: null, days_full_min: null, days_full_max: null, span_days: null });
+  Object.assign(d.forecast, { days_until_full: null, growth_per_day: null, growth_low: null, growth_high: null, days_full_min: null, days_full_max: null, span_days: null, after: null });
   Object.assign(d.backups, { available: false, count: 0, local_count: 0, local_total: null, deletable_bytes: 0, deletable_count: 0 });
   d.reclaimable = { backups: 0, files: 0, orphans: 0, repack: 0, total: 0, unknown: ["backups", "files", "orphans", "repack"] };
+  d.free_now = { backups: 0, files: 0, orphans: 0, unused_attributes: 0, repack: 0, total: 0 };
   d.files = null;
   d.dead_entities = null;
   d.unused_statistics = null;
@@ -186,6 +187,7 @@ if (params.get("lowspace")) {
   const d = fixtures.overview.data;
   d.disk.percent_used = 95;
   d.reclaimable = { backups: 0, files: 0, orphans: 40 * 1024 ** 2, repack: 80 * 1024 ** 2, total: 120 * 1024 ** 2, unknown: [] };
+  d.free_now = { backups: 0, files: 0, orphans: 40 * 1024 ** 2, unused_attributes: 0, repack: 80 * 1024 ** 2, total: 120 * 1024 ** 2 };
   // the backend offers the repack from 50 MB on
   fixtures.overview.recommendations.push({ id: "repack", bytes: 80 * 1024 ** 2, action: "clean", targets: ["repack"] });
 }
@@ -316,6 +318,9 @@ if (params.get("rotation")) {
     const r = o.data.reclaimable;
     r.total += going - (r.backups || 0);
     r.backups = going;
+    const now = o.data.free_now;
+    now.total += going - now.backups;
+    now.backups = going;
     // and offered in the cleanup, as advice.py does
     o.recommendations = (o.recommendations || []).filter((x) => x.id !== "backups" && x.id !== "backups_rotation_off");
     o.recommendations.unshift({ id: "backups", bytes: going, count: fixtures.backups.summary.deletable_count, action: "clean", targets: ["backups"] });
@@ -772,10 +777,10 @@ window.hass = {
         s.sending = true;
         s.server = { url: msg.url, database: msg.database, version: "1.13.2", keeps: null, keeps_known: true, error: null };
         s.sent = { count: 812, total: 812 };
-        s.size = { bytes: 5.4 * 1024 ** 3, at: now, per_day: (1.9 * 1024 ** 3) / 365 };
+        s.size = { bytes: 5.4 * 1024 ** 3, at: now, per_day: (1.9 * 1024 ** 3) / 365, per_year: 1.9 * 1024 ** 3 };
         s.sparse = {
           on: false, state: "ready", attributes: ["friendly_name", "icon", "device_class", "state_class"], expected: 0.63,
-          before: (1.9 * 1024 ** 3) / 365, now: null, measured_at: now + 5 * 86400, yaml: "influxdb:\\n  precision: ms\\n",
+          before: (1.9 * 1024 ** 3) / 365, now: null, year: 1.9 * 1024 ** 3, year_less: 0.37 * 1.9 * 1024 ** 3, measured_at: now + 5 * 86400, yaml: "influxdb:\\n  precision: ms\\n",
         };
         s.keep = { possible: true, options: [7, 30, 90, 180, 365, 730, 1095, 1825], away: false, default: null, own: {}, archive: null, archive_options: [90, 180, 365, 730, 1095, 1825], archived: 0, paused: false, running: null, open: false, last: null };
         s.refused = { at: now - 3600, running: false, error: null, rows: [], ignored: [], healed: {}, ...window.__influxRefused };

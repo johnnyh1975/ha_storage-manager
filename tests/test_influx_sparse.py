@@ -53,6 +53,15 @@ def test_expected_saving() -> None:
     assert influx_sparse.expected([POWER], {}, {})[1] is None
 
 
+def test_a_year_at_this_rate() -> None:
+    """Less the share that stays away; what is not known stays unknown, and 0 is a figure."""
+    assert influx_sparse.a_year(1000) == 365_000
+    assert influx_sparse.a_year(1000, 0.25) == pytest.approx(273_750)
+    assert influx_sparse.a_year(0) == 0
+    assert influx_sparse.a_year(None) is None
+    assert influx_sparse.a_year(1000, None) is None
+
+
 def test_growth_needs_a_whole_week() -> None:
     """InfluxDB packs by the week: less than one says nothing, and only what is steady counts."""
     samples = [[d * DAY, 1000.0 + 50 * d] for d in range(9)]

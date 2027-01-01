@@ -30,7 +30,7 @@ from .usage import EntityUsage
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
     from .entity_list import Row
-    from .overview_types import Overview
+    from .overview_types import FreeNow, Overview, Reclaimable
 
 _LOGGER = logging.getLogger(__name__)
 INBOX_GROUP_MIN = 4  # from this many entities with the same rule, one inbox line
@@ -177,6 +177,40 @@ def _used(usage: EntityUsage) -> Used:
         "outside": len(usage.outside),
         "history": bool(usage.history_readers) or usage.outside_reads,
     }
+
+
+NOTHING_FREE: FreeNow = {
+    "backups": 0,
+    "files": 0,
+    "orphans": 0,
+    "unused_attributes": 0,
+    "repack": 0,
+    "total": 0,
+}
+
+
+def free_now(parts: Reclaimable, steps: list[Recommendation], *, damaged: bool) -> FreeNow:
+    """What a cleanup gets back as things are now (see FreeNow)."""
+    offered = {target for step in steps for target in step.get("targets") or []}
+    found: FreeNow = {
+        "backups": 0 if damaged else parts["backups"],
+        "files": parts["files"],
+        "orphans": 0 if damaged else parts["orphans"],
+        # from a size that is worth it: below that there is no step for them
+        "unused_attributes": (
+            parts["unused_attributes"] if "unused_attributes" in offered and not damaged else 0
+        ),
+        "repack": parts["repack"] if "repack" in offered and not damaged else 0,
+        "total": 0,
+    }
+    found["total"] = (
+        found["backups"]
+        + found["files"]
+        + found["orphans"]
+        + found["unused_attributes"]
+        + found["repack"]
+    )
+    return found
 
 
 class Advice:

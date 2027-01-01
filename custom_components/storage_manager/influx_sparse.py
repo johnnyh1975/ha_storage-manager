@@ -20,6 +20,7 @@ from homeassistant.core import State
 from homeassistant.helpers.entity_values import EntityValues
 
 DAY = 86400
+YEAR_DAYS = 365
 # what describes an entity and does not measure anything
 DESCRIBING = (
     *("friendly_name", "icon", "device_class", "state_class", "entity_picture", "attribution"),
@@ -42,6 +43,13 @@ def lines(own: Mapping[str, Any]) -> dict[str, Any]:
     if own.get("precision") is None:
         found["precision"] = PRECISION
     return found
+
+
+def a_year(per_day: float | None, without: float | None = 0.0) -> float | None:
+    """Bytes a year at this rate, less the share that stays away; None: not known."""
+    if per_day is None or without is None:
+        return None
+    return per_day * YEAR_DAYS * (1 - without)
 
 
 def _names(value: Any) -> set[str]:

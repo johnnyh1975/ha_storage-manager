@@ -80,6 +80,21 @@ class Reclaimable(TypedDict):
     unknown: list[str]
 
 
+class FreeNow(TypedDict):
+    """The bytes a cleanup gets back as things are now, by part.
+
+    Unlike Reclaimable: only steps that are offered, and with a damaged database
+    neither its rows nor backups, an older one may hold the last healthy copy.
+    """
+
+    backups: int
+    files: int
+    orphans: int
+    unused_attributes: int
+    repack: int
+    total: int
+
+
 class Logging(TypedDict):
     """Home Assistant's log."""
 
@@ -104,6 +119,7 @@ class Overview(TypedDict):
     # None: not looked at yet
     files: Scan | None
     reclaimable: Reclaimable
+    free_now: FreeNow
     recorder: RecorderStatus
     # the disk is nearly full: the panel offers the emergency path
     emergency: bool

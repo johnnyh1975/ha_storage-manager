@@ -20,6 +20,7 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 from custom_components.storage_manager import advice, advisor, database, usage
 from custom_components.storage_manager import backups as backup_mod
 from custom_components.storage_manager import database as database_mod
+from custom_components.storage_manager import disk as disk_mod
 from custom_components.storage_manager.const import DOMAIN
 from custom_components.storage_manager.usage import EntityUsage
 
@@ -325,6 +326,60 @@ async def test_recommendations_all_kinds(hass: HomeAssistant) -> None:
         coordinator.invalidate("backups")
         await coordinator.async_refresh()
         assert "backups_offsite" in [r["id"] for r in coordinator.recommendations()]
+
+
+def test_what_is_free_now() -> None:
+    """Only steps that are offered; with a damaged database the files alone."""
+    parts = {
+        "backups": 100,
+        "files": 20,
+        "orphans": 3,
+        "unused_attributes": 4000,
+        "repack": 50000,
+        "total": 54123,
+        "unknown": [],
+    }
+    repack = {"id": "repack", "bytes": 50000, "action": "clean", "targets": ["repack"]}
+    rules = {"id": "retention", "bytes": 7, "action": "navigate", "view": "database"}
+    assert advice.free_now(parts, [repack, rules], damaged=False) == {
+        "backups": 100,
+        "files": 20,
+        "orphans": 3,
+        "unused_attributes": 0,
+        "repack": 50000,
+        "total": 50123,
+    }
+    assert advice.free_now(parts, [repack], damaged=True) == {
+        "backups": 0,
+        "files": 20,
+        "orphans": 0,
+        "unused_attributes": 0,
+        "repack": 0,
+        "total": 20,
+    }
+
+
+@pytest.mark.usefixtures("prepared_hass")
+async def test_the_overview_counts_what_is_free_now(hass: HomeAssistant) -> None:
+    """From the analysis to the overview: the sum, and the forecast after it."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    coordinator.store.data.analysis = _analysis({"sensor.gone": _info(10, MB)}, freelist=60 * MB)
+    hour, used = 3600.0, 50 * GB
+    now = time.time()
+    coordinator.store.data.samples = [
+        [now - h * hour, used - h * 10 * MB, 50 * GB + 480 * MB] for h in range(48, -1, -1)
+    ]
+    usage = {"total": 50 * GB + 480 * MB, "used": used, "free": 480 * MB}
+    with patch.object(disk_mod, "local_disk_usage", return_value=usage):
+        await coordinator.async_refresh()
+        found, after = coordinator.data["free_now"], coordinator.data["forecast"]["after"]
+        assert (found["orphans"], found["repack"]) == (MB, 60 * MB)
+        assert after["freed"] == found["total"] == found["files"] + 61 * MB
+        # 240 MB a day, 541 MB free then
+        assert after["days_full_min"] == pytest.approx(2.3, abs=0.1)
+        coordinator.store.data.integrity = {"result": "corrupt", "at": 1, "details": []}
+        await coordinator.async_refresh()
+        assert coordinator.data["free_now"]["total"] == found["files"]
 
 
 @pytest.mark.usefixtures("prepared_hass")

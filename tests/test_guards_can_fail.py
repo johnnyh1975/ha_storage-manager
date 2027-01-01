@@ -114,7 +114,10 @@ def consistency(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Module
     (tmp_path / "README.md").write_text(
         f"{badge}\n\nSee [the notes](https://github.com/johnnyh1975/ha_storage-manager/blob/main/docs/notes.md).\n"
     )
-    (tmp_path / "docs").mkdir()
+    shutil.copy(REPO / "ARCHITECTURE.md", tmp_path / "ARCHITECTURE.md")
+    for page in ("CONTRIBUTING.md", "docs/how-it-works.md", "docs/data-safety.md"):
+        (tmp_path / page).parent.mkdir(exist_ok=True)
+        (tmp_path / page).write_text("Linked from ARCHITECTURE.md.\n")
     (tmp_path / "docs" / "notes.md").write_text("Back to the [README](../README.md).\n")
     monkeypatch.setattr(guard, "ROOT", tmp_path)
     monkeypatch.setattr(guard, "INTEGRATION", integration)
@@ -143,12 +146,42 @@ def test_consistency_a_method_defined_twice(consistency: tuple[ModuleType, Path]
     assert guard.main() == 1
 
 
+@pytest.mark.parametrize("module", ["dead.py", "rescue.py", "brand_new.py"])
 def test_consistency_a_service_reaching_into_the_coordinator(
-    consistency: tuple[ModuleType, Path],
+    consistency: tuple[ModuleType, Path], module: str
+) -> None:
+    """Also in a module no list names."""
+    guard, root = consistency
+    with (root / "custom_components/storage_manager" / module).open("a") as file:
+        file.write("\n\ndef _peek(self):\n    return self._c._internal\n")
+    assert guard.main() == 1
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'SQL = "DELETE FROM states WHERE state_id = 1"',
+        "def go(path):\n    path.unlink()",
+        "def go(path):\n    shutil.rmtree(path)",
+        "def go(path):\n    os.remove(path)",
+        "def go(rec, ids):\n    rec.async_clear_statistics(ids)",
+        "def go(hass):\n    return hass.services.async_call('recorder', 'purge', {})",
+    ],
+)
+def test_consistency_a_new_place_that_deletes(
+    consistency: tuple[ModuleType, Path], line: str
 ) -> None:
     guard, root = consistency
-    dead = root / "custom_components/storage_manager/dead.py"
-    dead.write_text(dead.read_text() + "\n\ndef _peek(self):\n    return self._c._internal\n")
+    new = root / "custom_components/storage_manager/brand_new.py"
+    new.write_text('"""This one only speaks of DELETE FROM and unlink()."""\n')
+    assert guard.main() == 0
+    new.write_text(line + "\n")
+    assert guard.main() == 1
+
+
+def test_consistency_the_page_without_its_list(consistency: tuple[ModuleType, Path]) -> None:
+    guard, root = consistency
+    (root / "ARCHITECTURE.md").write_text("# Architecture\n")
     assert guard.main() == 1
 
 
