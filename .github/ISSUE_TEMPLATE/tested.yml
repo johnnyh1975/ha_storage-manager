@@ -1,0 +1,84 @@
+name: Tested a beta
+description: You ran a beta or release candidate. Say how it went, also when all was well.
+labels: [tested]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. A version becomes stable only after it has run on real installations, so a short "all fine" counts as much as a problem.
+
+        Leave out anything private: tokens, addresses, real names of people or devices you would rather not show. Something broke? A [bug report](https://github.com/johnnyh1975/ha_storage-manager/issues/new?template=bug_report.yml) gets it fixed sooner.
+  - type: input
+    id: version
+    attributes:
+      label: Storage Manager version
+      description: Settings → Devices & services → Storage Manager, or the panel's footer.
+      placeholder: "2.3.0b1"
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Installation type
+      options:
+        - Home Assistant OS
+        - Container
+        - Supervised
+        - Core
+    validations:
+      required: true
+  - type: input
+    id: ha_version
+    attributes:
+      label: Home Assistant version
+      placeholder: "2026.12.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: database
+    attributes:
+      label: Recorder database
+      options:
+        - SQLite (default)
+        - MariaDB
+        - MySQL
+        - PostgreSQL
+        - Don't know
+    validations:
+      required: true
+  - type: input
+    id: size
+    attributes:
+      label: Database size
+      description: Roughly. The overview of Storage Manager shows it.
+      placeholder: "3 GB"
+  - type: input
+    id: days
+    attributes:
+      label: How long it has been running
+      placeholder: "5 days"
+    validations:
+      required: true
+  - type: checkboxes
+    id: tried
+    attributes:
+      label: What you tried
+      options:
+        - label: Updated, and the panel opened
+        - label: An analysis ran through
+        - label: A cleanup, looked at in the preview first
+        - label: Undo of a cleanup or of a shorter retention
+        - label: At least one night with automatic runs
+        - label: Something new in this version (say what below)
+  - type: textarea
+    id: result
+    attributes:
+      label: How it went
+      description: What worked, what surprised you, what was hard to understand.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics
+      description: Optional. Download them at the integration (⋮ → Download diagnostics), look through them, and drop the file here. Nothing is sent by itself.
