@@ -5917,6 +5917,12 @@ describe("2.1: full review", () => {
         await page.evaluate((one) => document.querySelector("storage-manager-panel")._openDetail(one), id);
         const box = panel.locator(".refused-box");
         assert.match(await box.textContent(), /InfluxDB refuses the values.*missing since.*will be missing in InfluxDB for all/s);
+        const lines = await box.locator(".refused-axis span:not(.gap)").evaluateAll((all) => all.map((e) => {
+          const range = document.createRange();
+          range.selectNodeContents(e);
+          return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+        }));
+        assert.deepEqual(lines, [1, 1], "the two days stand in one line each");
         await look("sheet", ".refused-box");
         await box.getByRole("button", { name: /^Leave attribute out/ }).click();
         const again = panel.locator(".refused-ok");
@@ -7192,7 +7198,7 @@ describe("2.1: full review", () => {
       assert.equal((await calls("rescue_preview"))[0].name, "before-the-move.db");
       const text = await dialog.textContent();
       assert.match(text, /This comes back/);
-      assert.match(text, /comes back: 1\/1\/24/);
+      assert.match(text, /comes back: Jan 1, 2024/);
       assert.match(text, /Days that stay empty: 19/);
       assert.match(text, /512,345\s*Hourly values/);
       assert.match(text, /at most 57 hourly values/);
@@ -7318,7 +7324,7 @@ describe("2.1: full review", () => {
       };
       await choose("sensor.meter_old", "Electricity meter");
       const first = await rows.first().textContent();
-      assert.match(first, /Joins up with its own values from 5\/8\/25/);
+      assert.match(first, /Joins up with its own values from May 8, 2025/);
       assert.match(first, /Then 9 kWh a day, now 11/);
       assert.match(first, /statistic of their own: sensor\.meter_old_cost/);
       await choose("sensor.meter_2019", "Electricity meter");
@@ -7341,7 +7347,7 @@ describe("2.1: full review", () => {
       const from = dialog.locator("details", { hasText: "From old entities" }).first();
       assert.match(await from.locator("summary").textContent(), /3\s*$/);
       await from.locator("summary").click();
-      assert.match(await from.textContent(), /from sensor\.meter_old, 1\/1\/24 – 5\/8\/25/);
+      assert.match(await from.textContent(), /from sensor\.meter_old, Jan 1, 2024 – May 8, 2025/);
       // the days that stay empty are said in the last look before writing too
       assert.match(await from.textContent(), /from sensor\.sold[^]*Days that stay empty: 40/);
       await shot("olds-4-after");
@@ -7632,7 +7638,7 @@ describe("2.1: full review", () => {
       await dialog.locator(".rescue-strip").waitFor();
       assert.deepEqual(await asked(), [{ name: "backup:a", key: undefined }, { name: "backup:a", key: "wrong" }, { name: "backup:a", key: "right" }]);
       await press("Cancel");
-      assert.match(await panel.locator("#sec-rescue").textContent(), /Read: Backup, 9\/14\/26, nas/);
+      assert.match(await panel.locator("#sec-rescue").textContent(), /Read: Backup, Sep 14, 2026, nas/);
       await until(() => page.evaluate(() => JSON.stringify(document.querySelector("storage-manager-panel")._choice).includes("right")), false, "the key kept nowhere");
 
       // only one backup and nothing else: no choice, and what else there could be
@@ -7742,7 +7748,7 @@ describe("2.1: full review", () => {
         host._sources = { ...host._sources, begins: 1704067200 };
       });
       await until(() => button.count(), 0, "folded");
-      assert.match(await section.textContent(), /Hourly values from 1\/1\/24/);
+      assert.match(await section.textContent(), /Hourly values from Jan 1, 2024/);
       await section.locator(".fold-toggle").click();
       await button.waitFor();
       assert.doesNotMatch(await section.textContent(), /missing:|Damaged database/);

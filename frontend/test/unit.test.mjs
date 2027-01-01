@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { squarify, rate, contrast, readableOn, TM_COLORS, connectionLost, pagePath } from "../src/util.js";
 import { loadLanguage, translator } from "../src/i18n.js";
 import { fr } from "../src/lang/fr.js";
-import { dayTitle, list, bytes, number, percent, dateTime, setUnavailable, setTimeSettings, wallClock, fromWallClock, hourClock, uses12h } from "../src/format.js";
+import { dayTitle, list, bytes, number, percent, dateOnly, dateTime, setUnavailable, setTimeSettings, wallClock, fromWallClock, hourClock, uses12h } from "../src/format.js";
 import { deviceIcon } from "../src/device-icon.js";
 import { foldUndone } from "../src/activity-section.js";
 import { problems } from "../scripts/check-fields.mjs";
@@ -80,6 +80,15 @@ test("formatting follows the profile: 24 hours, the server's time zone, French o
   }
   assert.match(bytes(1536, "fr"), /Ko$/);
   assert.match(bytes(1536, "de"), /KB$/);
+});
+
+test("a day alone is written like a day with a time, in every language", () => {
+  const at = Date.UTC(2026, 11, 28, 12) / 1000;
+  for (const lang of ["de", "en", "es", "fr", "it", "nl", "pl", "pt"]) {
+    assert.ok(dateTime(at, lang).startsWith(dateOnly(at, lang)), `${lang}: ${dateOnly(at, lang)} / ${dateTime(at, lang)}`);
+    assert.match(dateOnly(at, lang), /2026/, lang);
+  }
+  assert.equal(dateOnly(at, "de"), "28.12.2026");
 });
 
 test("formatting", () => {

@@ -1459,7 +1459,10 @@ export const styles = css`
   .refused-ok > ha-icon { flex: none; color: var(--success-color, #43a047); }
   .refused-line { height: 12px; margin: 12px 0 4px; border-radius: 6px; overflow: hidden; background: repeating-linear-gradient(45deg, var(--warning-color, #c77700) 0 4px, transparent 4px 8px); }
   .refused-line i { display: block; height: 100%; background: var(--success-color, #43a047); }
-  .refused-axis { display: flex; justify-content: space-between; gap: 8px; }
+  .refused-axis { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 8px; }
+  .refused-axis span { white-space: nowrap; }
+  /* what the missing part is: a line of its own, a phone has no room between the two days */
+  .refused-axis .gap { order: 1; flex-basis: 100%; white-space: normal; text-align: end; }
   .banner .refused-axis { color: inherit; }
   .refused-do { display: flex; flex-wrap: wrap; gap: 8px; }
   .influx-pick li.refused { padding: 12px 0; overflow-wrap: anywhere; }

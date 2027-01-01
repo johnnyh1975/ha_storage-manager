@@ -132,7 +132,7 @@ export const InfluxRefused = (Base) =>
       const now = Date.now() / 1000;
       const start = now - (this._influx?.archive?.standard || 10) * DAY;
       const line = (part, between) => html`<div class="refused-line" aria-hidden="true"><i style="width:${100 * part}%"></i></div>
-        <div class="refused-axis small muted"><span>${dateOnly(start, this.lang)}</span>${between ? html`<span>${between}</span>` : nothing}<span>${t("influx_today")}</span></div>`;
+        <div class="refused-axis small muted"><span>${dateOnly(start, this.lang)}</span>${between ? html`<span class="gap">${between}</span>` : nothing}<span>${t("influx_today")}</span></div>`;
       if (row) {
         const part = row.since ? Math.max(0, (row.since - start) / (now - start)) : 0;
         return html`<div class="banner refused-box"><ha-icon icon="mdi:alert-outline"></ha-icon><div class="txt"><b>${t("influx_refused_box")}</b>
