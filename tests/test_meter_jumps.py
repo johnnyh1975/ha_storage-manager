@@ -249,7 +249,7 @@ async def test_correct_and_undo(
     assert (await _statistics(c))["values"]["jumps"]["count"] == 1
     # the same once more adds nothing twice
     path = undo.path_for(hass.config.config_dir, done["undo"]["id"])
-    assert undo.head(path)["format"] == 3  # 2.2 does not know it and refuses
+    assert undo.head(path)["format"] == 4  # 2.2 does not know it and refuses
     header = undo.describe(path)
     assert await c.meter_jumps.async_revert(header["spec"]["corrected"], 0) == 0
     assert await _sums(hass, POWER) == pytest.approx(before[(POWER, "statistics")])

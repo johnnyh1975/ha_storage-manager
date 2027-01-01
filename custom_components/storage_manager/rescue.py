@@ -71,7 +71,7 @@ from . import (
     undo,
 )
 from . import usage as usage_mod
-from .const import CARRY_TS
+from .const import CARRY_TS, STATISTICS_KNOWN
 from .errors import raise_if_busy
 from .influx_client import InfluxError
 from .recorder_tasks import async_run_on_recorder
@@ -1223,6 +1223,7 @@ class Rescue:
                     return {"blocked": "no_space", "detail": str(need)}
                 result = await self._async_write(scan)
             finally:
+                self._c.invalidate(*STATISTICS_KNOWN)
                 self._c.set_busy(None)
         await self.async_forget()
         self._c.schedule_reanalysis()

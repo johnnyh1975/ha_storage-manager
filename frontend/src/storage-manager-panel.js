@@ -651,7 +651,6 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       const restart = this._restartAfterUndo({ ...res.retention, ...res.group_rules });
       if (res.corrected !== undefined) {
         this._showToast(t(res.changed ? "undo_jump_left" : "undo_jump_done"));
-        await this._loadHealth();
       } else if (skipped || recreated.length || restart !== nothing) {
         // not everything came back: say what and why, in a message that stays
         this._dialog = {
@@ -676,6 +675,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
           : t("undo_rescued_done", { n: number(res.removed, this.lang) }));
       }
       await this._loadOverview();
+      if (this._health) await this._loadHealth();
       if (this._sources) await this._loadSources();
       if (this._unused) await this._loadUnused();
       if (this._dead) await this._loadDead();

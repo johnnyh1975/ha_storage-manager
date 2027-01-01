@@ -43,10 +43,11 @@ _LOGGER = logging.getLogger(__name__)
 # columns of every table at export. Files of format 1 still restore; a
 # version that knows only 1 refuses format 2 instead of failing halfway.
 FORMAT = 2
-# 3 (2.3): hours a rescue put into a gap, or sums a correction changed. 2.2 knows
-# neither, would take back a part or nothing and call it undone: it refuses 3.
+# 4 (2.3): hours a rescue put into a gap, or sums a correction changed. 2.2 knows
+# neither, would take back a part or nothing and call it undone: it refuses 4.
 # Every other file stays in format 2, so that 2.2 can restore it.
-FORMAT_SUMS = 3
+# 3 is a file of influx_points.py, which has a reader of its own.
+FORMAT_SUMS = 4
 READABLE_FORMATS = frozenset({1, FORMAT, FORMAT_SUMS})
 UNDO_DIR = ".storage/storage_manager/undo"
 SUFFIX = ".ndjson.gz"

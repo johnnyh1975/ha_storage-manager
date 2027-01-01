@@ -125,7 +125,7 @@ async def test_a_gap_that_changed_since_the_preview(hass: HomeAssistant, start: 
     result = await coordinator.async_rescue(preview["id"])
     assert (result["statistics"], result["changed"]) == (1, 1)
     path = undo.path_for(hass.config.config_dir, result["undo"]["id"])
-    assert undo.head(path)["format"] == 3  # 2.2 does not know gaps and refuses
+    assert undo.head(path)["format"] == 4  # 2.2 does not know gaps and refuses
     assert await _hours(hass, METER) == old
     await coordinator.async_undo(result["undo"]["id"])
     assert await _hours(hass, METER) == old
@@ -153,6 +153,25 @@ async def test_a_gap_the_copy_does_not_know(hass: HomeAssistant, start: int) -> 
     _old_file(path, 50, ends=start + 50 * HOUR)
     preview = await coordinator.async_rescue_preview(DAMAGED)
     assert [i["rows"] for i in preview["items"]] == [40, 40]
+
+
+async def test_health_knows_at_once(hass: HomeAssistant, start: int) -> None:
+    """The gap is no longer reported after it was filled, and is again after Undo."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await _now(hass, start, lambda h: h / 2)
+
+    async def missing() -> Any:
+        found = await coordinator.async_health()
+        check = next(c for c in found["database"]["checks"] if c["key"] == "statistics")
+        return check["values"]["gaps"]["hours"]
+
+    before = await missing()
+    assert before
+    preview = await coordinator.async_rescue_preview(DAMAGED)
+    result = await coordinator.async_rescue(preview["id"])
+    assert not await missing()
+    await coordinator.async_undo(result["undo"]["id"])
+    assert await missing() == before
 
 
 @pytest.mark.parametrize("committed", [True, False])

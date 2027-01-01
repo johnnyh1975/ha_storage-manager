@@ -21,6 +21,7 @@ from .const import (
     CONF_BACKUP_BEFORE_DELETE,
     CONF_TARGETED_BACKUP,
     KEEP_DAYS_MAX,
+    STATISTICS_KNOWN,
     is_rule_tier,
     is_tier,
     tier_days,
@@ -948,13 +949,15 @@ class UndoService:
                         "failed": str(err)[:200] or type(err).__name__,
                     },
                 )
+                # a part of it can be back
+                self._c.invalidate(*STATISTICS_KNOWN)
                 await self._c.store.async_save()
                 raise
             self._c.store.data.running = None
             self._c.store.log("undo", 0, {"undo_id": undo_id, **result})
             await self._c.store.async_save()
         self._c.schedule_reanalysis()
-        self._c.invalidate("breakdown")
+        self._c.invalidate("breakdown", *STATISTICS_KNOWN)
         await self._c.async_refresh()
         # what was put back, not what the preview offered: a choice made
         # meanwhile stayed

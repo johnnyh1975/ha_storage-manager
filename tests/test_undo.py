@@ -1901,5 +1901,5 @@ def test_only_what_2_2_cannot_undo_has_the_new_format() -> None:
     """Every other file stays readable after going back."""
     line = {"statistic_id": "sensor.meter"}
     assert undo.Spec(statistics=["sensor.meter"], rescued=[line]).format() == 2
-    assert undo.Spec(rescued=[line, {**line, "gap": True}]).format() == 3
-    assert undo.Spec(corrected=[line]).format() == 3
+    assert undo.Spec(rescued=[line, {**line, "gap": True}]).format() == 4
+    assert undo.Spec(corrected=[line]).format() == 4
