@@ -631,6 +631,34 @@ async def _energy_entities(hass: HomeAssistant) -> set[str]:
     return found
 
 
+async def async_energy_roles(hass: HomeAssistant) -> dict[str, str]:
+    """What the energy dashboard uses a meter for: "grid", "return" or "solar"."""
+    try:
+        from homeassistant.components.energy.data import (  # noqa: PLC0415
+            async_get_manager,
+        )
+
+        data: Any = (await async_get_manager(hass)).data or {}
+    except Exception as err:  # noqa: BLE001 - energy not set up
+        _LOGGER.debug("Energy preferences not available: %s", err)
+        return {}
+    out: dict[str, str] = {}
+
+    def take(flow: Any, key: str, role: str) -> None:
+        if isinstance(name := flow.get(key), str):
+            out[name] = role
+
+    for source in data.get("energy_sources") or []:
+        if source.get("type") == "solar":
+            take(source, "stat_energy_from", "solar")
+        elif source.get("type") == "grid":
+            # one connection with both directions, or a list of each in older versions
+            for flow in (source, *(source.get("flow_from") or []), *(source.get("flow_to") or [])):
+                take(flow, "stat_energy_from", "grid")
+                take(flow, "stat_energy_to", "return")
+    return out
+
+
 class EnergyUnknownError(HomeAssistantError):
     """The energy preferences exist but could not be read."""
 
