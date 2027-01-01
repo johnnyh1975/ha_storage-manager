@@ -19,6 +19,9 @@
 | Rooms, devices, kinds of sensor and integrations kept longer, with any number of days | ✅ Shipped (2.2) |
 | Rules and settings: bring back the last states, save as a file and load in another Home Assistant | ✅ Shipped (2.2) |
 | Shorter pages with more pictures: overview, cleanup, database health, rules, detail sheet and activity, and the dialogs that delete | ✅ Shipped (2.2) |
+| Hourly statistics back from a backup, another database file or the copy in InfluxDB, also into gaps and in another unit | 🧪 In beta (2.3) |
+| Old hours of a replaced or renamed entity given to its successor | 🧪 In beta (2.3) |
+| Wrong meter jumps found and corrected, with their cost | 🧪 In beta (2.3) |
 | Home Assistant's native per-entity recording option instead of the package file | ⏳ Once Home Assistant can write it ([architecture#1276](https://github.com/home-assistant/architecture/discussions/1276)) |
 | Moving the database from SQLite to MariaDB or PostgreSQL | ⏳ Later, when users ask for it |
 

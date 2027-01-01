@@ -30,7 +30,7 @@ from homeassistant.core import HomeAssistant
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from . import rescue_fit, salvage
+from . import meter_jumps, rescue_fit, salvage
 from .statistic_move import similar
 
 HOUR = 3600
@@ -209,28 +209,29 @@ def _inside(a: Shown, b: Shown) -> bool:
 
 def _per_day(rows: list[salvage.Hour]) -> float | None:
     """What a meter used per day in its last year; None: it ran for less than a day."""
-    last = rows[-1]
-    first = next(r for r in rows if r["start"] >= last["start"] - COMPARED)
-    days = (last["start"] - first["start"]) / DAY
-    return (last["sum"] - first["sum"]) / days if days >= 1 else None
+    since = rows[-1]["start"] - COMPARED
+    return _used_per_day([(r["start"], r["state"], r["sum"]) for r in rows if r["start"] >= since])
 
 
 def per_day(session: Session, metadata_id: int, now: float) -> float | None:
     """What a meter of now used per day in the last year."""
     rows = session.execute(
         text(
-            "SELECT start_ts, sum FROM statistics WHERE metadata_id = :m AND start_ts IN ("
-            "(SELECT MIN(start_ts) FROM statistics "
-            "WHERE metadata_id = :m AND start_ts >= :since AND sum IS NOT NULL), "
-            "(SELECT MAX(start_ts) FROM statistics "
-            "WHERE metadata_id = :m AND start_ts >= :since AND sum IS NOT NULL)) "
-            "ORDER BY start_ts"
+            "SELECT start_ts, state, sum FROM statistics WHERE metadata_id = :m "
+            "AND start_ts >= :since AND sum IS NOT NULL ORDER BY start_ts"
         ),
         {"m": metadata_id, "since": now - COMPARED},
-    ).all()
-    if len(rows) < 2 or rows[1][0] - rows[0][0] < DAY:
+    )
+    return _used_per_day(
+        [(float(at), None if state is None else float(state), float(s)) for at, state, s in rows]
+    )
+
+
+def _used_per_day(rows: list[meter_jumps.Hour]) -> float | None:
+    """Without what a wrong jump counted once more: it would hide or make a difference."""
+    if not rows or (days := (rows[-1][0] - rows[0][0]) / DAY) < 1:
         return None
-    return (float(rows[1][1]) - float(rows[0][1])) / (float(rows[1][0] - rows[0][0]) / DAY)
+    return (rows[-1][2] - rows[0][2] - meter_jumps.counted_twice(rows)) / days
 
 
 def _far(then: float | None, now: float | None) -> bool:

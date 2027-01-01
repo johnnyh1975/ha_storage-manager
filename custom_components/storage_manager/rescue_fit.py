@@ -18,7 +18,7 @@ Everything here is plain arithmetic and knows no database.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from itertools import pairwise
 import math
 from typing import Any, NotRequired, TypedDict
@@ -146,21 +146,47 @@ def fit_gap(
         shift = back + rest - step
         # a step larger than the reading explains stays: it is an hour of now
         return base, shift if falls or shift > 0 else 0.0
+    if step < 0 and not falls:
+        # it began anew, and the hour behind the gap used more than any in the
+        # copy: its total is its own use
+        hours = (before["start"] - last["start"]) / HOUR
+        own = before["sum"] if 0 <= before["sum"] <= most * max(hours, UNEXPLAINED) else 0.0
+        return base, back + own - step
     if step * back >= 0 and abs(back) <= abs(step) + SLACK:
         return base, 0.0
     return base, back
 
 
-def most_used(sums: list[tuple[float, float]]) -> float:
-    """The largest use of an hour in ``(start, sum)``."""
-    return max(
-        (abs(b[1] - a[1]) / max((b[0] - a[0]) / HOUR, 1) for a, b in pairwise(sums)), default=0.0
-    )
+def most_used(rows: Sequence[Mapping[str, Any]]) -> float:
+    """The largest use of an hour.
+
+    Where the meter has a reading, only what that confirms counts: a wrong jump
+    in the sums is not a use (meter_jumps.py).
+    """
+    most, high = 0.0, -math.inf
+    for a, b in pairwise(rows):
+        use = abs(float(b["sum"]) - float(a["sum"]))
+        if a["state"] is not None and b["state"] is not None:
+            high = max(high, float(a["state"]))
+            use = min(use, _read(a, b, use, high))
+        most = max(most, use / max((b["start"] - a["start"]) / HOUR, 1))
+    return most
+
+
+def _read(a: Mapping[str, Any], b: Mapping[str, Any], use: float, high: float) -> float:
+    """How much of ``use`` the reading confirms; ``high``: its highest one up to ``a``."""
+    was, now = float(a["state"]), float(b["state"])
+    if now < was and near(use, was - now):
+        return use  # it counted backwards
+    if now < was or a["last_reset_ts"] != b["last_reset_ts"]:
+        return abs(now)  # set back in between: what it shows is what it counted since
+    # one that showed less for a moment and is back where it was used only the rest
+    return now - high if now >= high else now - was
 
 
 def lost_before(rows: list[salvage.Hour]) -> float:
     """The total of hours before these that are lost: the first one cannot have used it."""
-    most = most_used([(r["start"], r["sum"]) for r in rows])
+    most = most_used(rows)
     return rows[0]["sum"] if abs(rows[0]["sum"]) > most else 0.0
 
 
@@ -171,7 +197,7 @@ def first_of(rows: list[salvage.Hour]) -> First:
         "state": rows[0]["state"],
         "sum": rows[0]["sum"],
         "last_reset_ts": rows[0]["last_reset_ts"],
-        "most": most_used([(r["start"], r["sum"]) for r in rows[:FIRST_HOURS]]),
+        "most": most_used(rows[:FIRST_HOURS]),
     }
 
 
@@ -192,11 +218,12 @@ def join(
     ``swapped``: ``rows`` are of another device than ``first``. Their readings
     have nothing to do with each other, and what was used in between is unknown.
     """
-    most = most_used([(r["start"], r["sum"]) for r in rows])
+    most = most_used(rows)
     base = lost_before(rows)
     last = rows[-1]
     hours = 1.0 if swapped else (first["start_ts"] - last["start"]) / HOUR
-    possible = most * hours
+    # a copy in which the meter stood still says nothing about its use, now does
+    possible = (most or first.get("most", 0.0)) * hours
     use = float(first["sum"]) - carried
     if not carried and abs(use) > max(most, first.get("most", 0.0)) * max(hours, UNEXPLAINED):
         # hours before it were deleted elsewhere: the whole total is not the

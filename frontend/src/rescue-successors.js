@@ -47,7 +47,8 @@ export const RescueSuccessors = (Base) =>
     /** In the result and at the end: what came from which old entity. */
     _rescueOldList(p, change = true) {
       return html`<ul class="rescue-list small">${this._oldBack(p).map((o) => html`<li>${this._entityName(o.target)}
-          <span class="muted">${this.t("rescue_from_old", { name: o.statistic_id })}, ${dateOnly(o.first, this.lang)} – ${dateOnly(o.until, this.lang)}</span></li>`)}</ul>
+          <span class="muted">${this.t("rescue_from_old", { name: o.statistic_id })}, ${dateOnly(o.first, this.lang)} – ${dateOnly(o.until, this.lang)}</span>${o.empty_days
+            ? html`<br><span class="muted">${this._oldGap(o)}</span>` : nothing}</li>`)}</ul>
         ${change ? html`<p><button class="linklike small" @click=${() => this._askOlds(p)}>${this.t("plan_change")}</button></p>` : nothing}`;
     }
 
@@ -110,6 +111,11 @@ export const RescueSuccessors = (Base) =>
           : html`<button class="btn" aria-label=${`${t("stat_move")}: ${o.statistic_id}`} @click=${choose}>${t("stat_move")}</button>`}</li>`;
     }
 
+    /** The days between the last hour of an old entity and what goes on behind it. */
+    _oldGap(o) {
+      return this.t("rescue_old_gap", { n: number(o.empty_days, this.lang), from: dateOnly(o.until, this.lang), to: dateOnly(o.next_start, this.lang) });
+    }
+
     /** What a choice brings, and what could speak against it. */
     _oldNotes(shown, o) {
       const t = this.t;
@@ -120,7 +126,7 @@ export const RescueSuccessors = (Base) =>
         out.push(note("mdi:alert", o.aged ? t("rescue_old_aged_all") : t("rescue_old_inside", { name: o.next }), "warn-text"));
       } else {
         if (o.empty_days) {
-          out.push(note("mdi:calendar-alert", t("rescue_old_gap", { n: n(o.empty_days), from: day(o.until), to: day(o.next_start) })));
+          out.push(note("mdi:calendar-alert", this._oldGap(o)));
         } else {
           out.push(note("mdi:check-circle-outline",
             o.next === o.target ? t("rescue_old_joins", { date: day(o.next_start) }) : t("rescue_old_joins_old", { name: o.next }), "muted ok"));

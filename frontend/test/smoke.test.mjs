@@ -7331,6 +7331,8 @@ describe("2.1: full review", () => {
       assert.match(await from.locator("summary").textContent(), /3\s*$/);
       await from.locator("summary").click();
       assert.match(await from.textContent(), /from sensor\.meter_old, 1\/1\/24 – 5\/8\/25/);
+      // the days that stay empty are said in the last look before writing too
+      assert.match(await from.textContent(), /from sensor\.sold[^]*Days that stay empty: 40/);
       await shot("olds-4-after");
 
       // Back takes back what was chosen since this step was opened
@@ -7397,6 +7399,28 @@ describe("2.1: full review", () => {
       await press("Choose");
       await panel.locator(".toast", { hasText: "no longer valid" }).waitFor();
       assert.equal(await dialog.count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the Undo dialog names what is undone", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop");
+    try {
+      const dialog = panel.locator(".dialog");
+      const ask = async (patch) => {
+        await page.evaluate((x) => {
+          Object.assign(window.__fixtures.undo_preview, { corrected: null, rescued: null, moved: null }, x);
+          return document.querySelector("storage-manager-panel")._previewUndo("1-x");
+        }, patch);
+        const button = await dialog.locator(".actions .primary").textContent();
+        return [(await dialog.getByRole("heading").first().textContent()).trim(), button.trim()];
+      };
+      assert.deepEqual(await ask({}), ["Undo cleanup", "Bring back"]);
+      assert.deepEqual(await ask({ corrected: { statistic_id: "sensor.a", at: 1 } }), ["Undo the correction", "Undo"]);
+      assert.deepEqual(await ask({ rescued: { statistics: 2 } }), ["Undo bringing back", "Undo"]);
+      assert.deepEqual(await ask({ moved: { statistic_id: "sensor.a", target: "sensor.b" } }), ["Undo the move", "Undo"]);
       assert.deepEqual(errors, []);
     } finally {
       await close();

@@ -26,8 +26,8 @@ MARKER = ".corrupt."
 MAGIC = b"SQLite format 3\0"
 # written next to a database, never one by themselves
 BESIDE = ("-wal", "-shm", "-journal")
-# the newest hours are among the rows written last; some of those can be older
-# ones brought back, so a few more than one are looked at
+# without an index the newest hours are looked for among the rows written last;
+# some of those can be older ones brought back, so more than one is looked at
 NEWEST_ROWS = 2000
 # the hours that were read take at most about a quarter of the database
 WORK_SHARE = 4
@@ -87,16 +87,24 @@ def log_of(path: Path) -> Path | None:
 
 def _newest(path: Path) -> float | None:
     """The newest hour of a file that SQLite can read."""
-    query = (
-        "SELECT MAX(start_ts) FROM "
-        "(SELECT start_ts FROM statistics ORDER BY id DESC LIMIT ?) AS newest"
+    queries: tuple[tuple[str, tuple[int, ...]], ...] = (
+        # by the index on it, in an instant
+        ("SELECT MAX(start_ts) FROM statistics INDEXED BY ix_statistics_start_ts", ()),
+        # a file without that index, or with a broken one: the rows written last
+        (
+            "SELECT MAX(start_ts) FROM "
+            "(SELECT start_ts FROM statistics ORDER BY id DESC LIMIT ?) AS newest",
+            (NEWEST_ROWS,),
+        ),
     )
-    try:
-        with closing(salvage.connect(path)) as conn:
-            value = conn.execute(query, (NEWEST_ROWS,)).fetchone()[0]
-    except sqlite3.Error:
-        return None
-    return float(value) if isinstance(value, int | float) else None
+    for query, values in queries:
+        try:
+            with closing(salvage.connect(path)) as conn:
+                value = conn.execute(query, values).fetchone()[0]
+        except sqlite3.Error:
+            continue
+        return float(value) if isinstance(value, int | float) else None
+    return None
 
 
 def _has_statistics(path: Path) -> bool:

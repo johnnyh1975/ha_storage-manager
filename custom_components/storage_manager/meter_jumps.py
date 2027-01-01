@@ -166,6 +166,11 @@ def find(rows: Sequence[Hour]) -> list[Found]:
     return out
 
 
+def counted_twice(rows: Sequence[Hour]) -> float:
+    """What the sums of these hours hold although it was never used."""
+    return sum(jump["extra"] for jump in find(rows))
+
+
 def _reading(rows: Sequence[Hour], at: int) -> float:
     return rows[at][1] or 0.0
 

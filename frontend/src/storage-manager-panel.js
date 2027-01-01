@@ -579,7 +579,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       p = await this._ws("undo_preview", { undo_id: undoId });
     } catch (err) {
       // why there is no Undo is worth a message that stays
-      this._dialog = { title: t("undo_title"), body: html`<p>${this._undoError(err)}</p>`, info: true };
+      this._dialog = { title: t("undo_title_not"), body: html`<p>${this._undoError(err)}</p>`, info: true };
       return;
     }
     const rows = Object.entries(p.rows).filter(([, n]) => n);
@@ -588,8 +588,10 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     // kept longer again: the recorder only knows after a restart
     const longer = this._restartAfterUndo({ ...p.retention, ...p.group_rules }, true);
     const blocked = !p.schema_ok ? "undo_error_schema" : p.free < p.need ? "undo_error_no_space" : null;
+    // what is undone, by its name: only a cleanup brings back what was deleted
+    const other = ["corrected", "rescued", "moved"].find((k) => p[k]);
     this._dialog = {
-      title: t("undo_title"),
+      title: t(other ? `undo_title_${other}` : "undo_title"),
       body: p.corrected
         ? html`<p>${t("undo_jump", { name: this.hass?.states?.[p.corrected.statistic_id]?.attributes?.friendly_name || p.corrected.statistic_id })}</p>`
         : p.rescued
@@ -620,7 +622,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
         ${p.schema_changed && p.schema_ok ? html`<p class="muted small">${t("undo_schema_changed")}</p>` : nothing}
         <p class="muted small">${t("undo_note")}</p>
         ${blocked ? html`<p class="warn-text">${t(blocked, { need: bytes(p.need, this.lang), missing: (p.missing || []).join(", ") })}</p>` : nothing}`,
-      confirm: t("undo_confirm"),
+      confirm: t(other ? "undo_button" : "undo_confirm"),
       disabled: !!blocked,
       action: () => this._runUndo(undoId),
     };

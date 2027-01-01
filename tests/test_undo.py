@@ -1895,3 +1895,11 @@ async def test_the_note_of_a_restore_goes_with_its_file(hass: HomeAssistant) -> 
     (folder / f"1-a{undo.STARTED_SUFFIX}").write_text("[1]")
     assert undo.prune(hass.config.config_dir) == ["1-a"]
     assert list(folder.iterdir()) == []
+
+
+def test_only_what_2_2_cannot_undo_has_the_new_format() -> None:
+    """Every other file stays readable after going back."""
+    line = {"statistic_id": "sensor.meter"}
+    assert undo.Spec(statistics=["sensor.meter"], rescued=[line]).format() == 2
+    assert undo.Spec(rescued=[line, {**line, "gap": True}]).format() == 3
+    assert undo.Spec(corrected=[line]).format() == 3

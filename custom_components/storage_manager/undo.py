@@ -43,7 +43,11 @@ _LOGGER = logging.getLogger(__name__)
 # columns of every table at export. Files of format 1 still restore; a
 # version that knows only 1 refuses format 2 instead of failing halfway.
 FORMAT = 2
-READABLE_FORMATS = frozenset({1, 2})
+# 3 (2.3): hours a rescue put into a gap, or sums a correction changed. 2.2 knows
+# neither, would take back a part or nothing and call it undone: it refuses 3.
+# Every other file stays in format 2, so that 2.2 can restore it.
+FORMAT_SUMS = 3
+READABLE_FORMATS = frozenset({1, FORMAT, FORMAT_SUMS})
 UNDO_DIR = ".storage/storage_manager/undo"
 SUFFIX = ".ndjson.gz"
 # beside a file while it is being restored: the statistics the restore created
@@ -257,6 +261,11 @@ class Spec:
 
     def empty(self) -> bool:
         return not (self.states or self.statistics or self.event_types or self.old_statistics)
+
+    def format(self) -> int:
+        """The oldest format that says all of this."""
+        inside = any(line.get("gap") for line in self.rescued)
+        return FORMAT_SUMS if self.corrected or inside else FORMAT
 
     def as_dict(self) -> SpecNote:
         note: SpecNote = {
@@ -584,7 +593,7 @@ class _Export:
         self._put(
             {
                 "kind": "header",
-                "format": FORMAT,
+                "format": self.spec.format(),
                 "schema": SCHEMA_VERSION,
                 # what the rows had, NULL included (the rows leave NULL out)
                 "columns": {

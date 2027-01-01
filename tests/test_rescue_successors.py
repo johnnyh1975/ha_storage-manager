@@ -395,6 +395,16 @@ def test_far_apart(then: Any, now: Any, far: bool) -> None:
     assert rescue_successors._far(then, now) is far
 
 
+def test_a_wrong_jump_is_no_use_of_a_day() -> None:
+    """The meter showed 0 for a moment: the 900 counted once more are left out."""
+    rows = [
+        {**r, "state": 900 + r["sum"], "sum": r["sum"] + (900 if at >= 60 else 0)}
+        for at, r in enumerate(_rows(0, 97))
+    ]
+    used: Any = rescue_successors._per_day(rows)  # type: ignore[arg-type]
+    assert used == pytest.approx(rescue_successors._per_day(_rows(0, 97)))
+
+
 def test_short_lives_say_nothing_of_a_day() -> None:
     _put, (line,) = rescue_successors.put_together(
         _target(60), [_old(OLD, _rows(0, 20))], {}, False
