@@ -227,7 +227,7 @@ class Retention:
             "archived": self._c.influx.archive.later(archived),
             "grows": self._estimate_growth(retention),
             "safety": (
-                await self._c.async_safety_plan(delete_bytes=expected, undo=planned)
+                await self._c.safety.async_safety_plan(delete_bytes=expected, undo=planned)
                 if entities
                 else None
             ),

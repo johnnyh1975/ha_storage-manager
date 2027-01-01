@@ -94,9 +94,9 @@ async def test_every_hour_keeps_its_use(hass: HomeAssistant, start: int, sums: A
     assert means == [5.0 if h in KEPT else 20.0 for h in range(97)]
     # nothing left to bring
     assert (await coordinator.async_rescue_preview(DAMAGED))["hours"] == 0
-    shown = await coordinator.async_undo_preview(result["undo"]["id"])
+    shown = await coordinator.undo.async_preview(result["undo"]["id"])
     assert shown["rescued"]["hours"] == 120
-    assert (await coordinator.async_undo(result["undo"]["id"]))["removed"] == 120
+    assert (await coordinator.undo.async_undo(result["undo"]["id"]))["removed"] == 120
     assert (await _hours(hass, METER), await _hours(hass, TEMP)) == old
 
 
@@ -125,7 +125,7 @@ async def test_a_gap_that_changed_since_the_preview(hass: HomeAssistant, start: 
     result = await coordinator.async_rescue(preview["id"])
     assert (result["statistics"], result["changed"]) == (1, 1)
     assert await _hours(hass, METER) == old
-    await coordinator.async_undo(result["undo"]["id"])
+    await coordinator.undo.async_undo(result["undo"]["id"])
     assert await _hours(hass, METER) == old
 
 
@@ -165,11 +165,11 @@ async def test_undo_of_a_gap_after_a_crash(
     details = coordinator.store.data.history[-1]["details"]
     entry = next(k for k in details["written"] if ":" in k).split(":")[0]
     if not committed:
-        await coordinator.async_undo(result["undo"]["id"])
+        await coordinator.undo.async_undo(result["undo"]["id"])
         assert (await _hours(hass, METER), await _hours(hass, TEMP)) == old
     details["written"] = {k: v for k, v in details["written"].items() if k.split(":")[0] != entry}
     details["open"] = int(entry)
-    await coordinator.async_undo(result["undo"]["id"])
+    await coordinator.undo.async_undo(result["undo"]["id"])
     assert (await _hours(hass, METER), await _hours(hass, TEMP)) == old
 
 

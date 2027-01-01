@@ -228,10 +228,10 @@ class StorageManagerOptionsFlow(OptionsFlow):
         coordinator = getattr(self.config_entry, "runtime_data", None)
         plan, now = None, set()
         if coordinator is not None and coordinator.cached_value("backups"):
-            plan = coordinator.thinning_preview(
+            plan = coordinator.thinning.preview(
                 {k: chosen[k] for k in THINNING_NUMBERS if k in chosen}
             )
-            now = {(b["name"], b["date"]) for b in coordinator.thinning_preview({})["backups"]}
+            now = {(b["name"], b["date"]) for b in coordinator.thinning.preview({})["backups"]}
         self._thinning = {
             "count": str(plan["count"]) if plan else "?",
             "size": human_size(plan["bytes"], self.hass.config.language) if plan else "?",

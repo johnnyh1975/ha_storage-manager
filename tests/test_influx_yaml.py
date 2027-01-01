@@ -136,7 +136,7 @@ async def test_in_the_status(hass: HomeAssistant) -> None:
     file = Path(hass.config.config_dir) / "configuration.yaml"
 
     async def status() -> dict[str, Any]:
-        return await c.async_influx_status()
+        return await c.influx.async_status()
 
     said = await status()
     assert (said["connected"], said["yaml"]) == (False, None)
@@ -206,7 +206,7 @@ async def test_version_2_without_an_address(
     (Path(hass.config.config_dir) / "configuration.yaml").write_text(
         "influxdb:\n  api_version: 2\n  token: example\n  organization: o\n"
     )
-    status = await c.async_influx_status()
+    status = await c.influx.async_status()
     assert (status["connected"], status["server"]) == (False, None)
     assert status["yaml"]["connection"] == said
     assert c.influx._connection_now() is None
@@ -215,5 +215,5 @@ async def test_version_2_without_an_address(
         domain="influxdb",
         data={"api_version": "2", "url": "http://127.0.0.1:1", "token": "t", "bucket": "b"},
     ).add_to_hass(hass)
-    status = await c.async_influx_status()
+    status = await c.influx.async_status()
     assert (status["connected"], status["yaml"]["connection"]) == (True, None)

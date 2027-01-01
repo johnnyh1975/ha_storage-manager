@@ -49,9 +49,9 @@ async def _coordinator(hass: HomeAssistant, entities: dict, statistics: dict | N
 async def _get(coordinator, advice: dict | None = None, size: int = 101_000) -> dict:
     with (
         patch.object(database, "async_database_size", AsyncMock(return_value=size)),
-        patch.object(coordinator, "async_advice", AsyncMock(return_value=advice or {})),
+        patch.object(coordinator.advice, "async_advice", AsyncMock(return_value=advice or {})),
     ):
-        return await coordinator.async_outlook()
+        return await coordinator.outlook.async_get()
 
 
 async def test_states_settle_at_what_each_entity_keeps(hass: HomeAssistant) -> None:

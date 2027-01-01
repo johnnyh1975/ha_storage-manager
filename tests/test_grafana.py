@@ -973,7 +973,7 @@ async def test_a_deletion_in_influxdb_names_them(coordinator: StorageCoordinator
         ),
         patch.object(coordinator.grafana, "async_reads", AsyncMock(return_value={"count": 1})) as r,
     ):
-        found = await coordinator.async_influx_keep({"default": 30}, dry_run=True, final=False)
+        found = await coordinator.influx.async_keep({"default": 30}, dry_run=True, final=False)
     r.assert_awaited_once_with(names)
     assert found == {"points": 5, "grafana": {"count": 1}}
 

@@ -324,10 +324,12 @@ async def test_running_marker_around_changes(hass: HomeAssistant) -> None:
         await original(action, details)
 
     with patch.object(store, "async_mark_running", _mark):
-        await coordinator.async_clean(["orphans"])
+        await coordinator.cleanup.async_clean(["orphans"])
         hass.states.async_set("sensor.tiered", "1")
         await async_wait_recording_done(hass)
-        await coordinator.async_apply_recorder_changes(retention={"sensor.tiered": "drop"})
+        await coordinator.retention.async_apply_recorder_changes(
+            retention={"sensor.tiered": "drop"}
+        )
     assert "cleanup" in seen
     assert "purge_entities" in seen
     assert store.data.running is None
@@ -338,7 +340,7 @@ async def test_running_marker_around_changes(hass: HomeAssistant) -> None:
         patch.object(database_mod, "async_purge_entities", AsyncMock(side_effect=RuntimeError)),
         pytest.raises(RuntimeError),
     ):
-        await coordinator.async_apply_recorder_changes(retention={"sensor.other": "1"})
+        await coordinator.retention.async_apply_recorder_changes(retention={"sensor.other": "1"})
     assert store.data.running is None
     assert store.data.history[-1]["action"] == "purge_entities"
     assert store.data.history[-1]["details"]["failed"] == "RuntimeError"
@@ -375,7 +377,7 @@ async def test_nightly_event_and_action(hass: HomeAssistant) -> None:
     events = async_capture_events(hass, EVENT_NIGHTLY_RUN)
     with (
         patch.object(coordinator.retention, "async_run_retention", AsyncMock(return_value=3)),
-        patch.object(coordinator, "async_run_statistics_age", AsyncMock(return_value=40)),
+        patch.object(coordinator.statistics_age, "async_run", AsyncMock(return_value=40)),
     ):
         summary = await coordinator.async_nightly("schedule")
         assert summary["entities"] == 3
@@ -394,7 +396,7 @@ async def test_nightly_event_and_action(hass: HomeAssistant) -> None:
         patch.object(
             coordinator.retention, "async_run_retention", AsyncMock(side_effect=RuntimeError("x"))
         ),
-        patch.object(coordinator, "async_run_statistics_age", AsyncMock(return_value=5)) as age,
+        patch.object(coordinator.statistics_age, "async_run", AsyncMock(return_value=5)) as age,
     ):
         summary = await coordinator.async_nightly("schedule")
     age.assert_awaited_once()
@@ -403,7 +405,7 @@ async def test_nightly_event_and_action(hass: HomeAssistant) -> None:
     with (
         patch.object(coordinator.retention, "async_run_retention", AsyncMock(return_value=0)),
         patch.object(
-            coordinator, "async_run_statistics_age", AsyncMock(side_effect=RuntimeError("y"))
+            coordinator.statistics_age, "async_run", AsyncMock(side_effect=RuntimeError("y"))
         ),
     ):
         summary = await coordinator.async_nightly("schedule")
@@ -435,10 +437,13 @@ async def test_services_behind_the_coordinator(hass: HomeAssistant) -> None:
     """Dead entities, statistics by age and recorder settings answer through the coordinator."""
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
-    assert (await coordinator.async_dead_entities())["items"] == []
-    assert coordinator.statistics_retention() == coordinator.statistics_age.status()
-    assert coordinator.recorder_status() == coordinator.recorder_settings.status()
-    assert coordinator.desired_block() == coordinator.recorder_settings.desired_block()
+    assert (await coordinator.dead.async_list())["items"] == []
+    assert coordinator.statistics_age.status() == coordinator.statistics_age.status()
+    assert coordinator.recorder_settings.status() == coordinator.recorder_settings.status()
+    assert (
+        coordinator.recorder_settings.desired_block()
+        == coordinator.recorder_settings.desired_block()
+    )
 
 
 async def test_unknown_is_not_zero(hass: HomeAssistant) -> None:
@@ -699,7 +704,7 @@ async def test_a_change_waiting_at_the_unload_stops_instead_of_hanging(
         await coordinator.lock.acquire()  # a change runs
         unloading = asyncio.ensure_future(coordinator.async_finish_changes())
         await asyncio.sleep(0)
-        waiting = asyncio.ensure_future(coordinator.async_run_statistics_age())
+        waiting = asyncio.ensure_future(coordinator.statistics_age.async_run())
         for _ in range(5):
             await asyncio.sleep(0)
         coordinator.lock.release()
@@ -799,8 +804,8 @@ async def test_a_nightly_run_that_finished_is_not_called_interrupted(hass: HomeA
     coordinator = entry.runtime_data
     coordinator.lock.closing = True
     with (
-        patch.object(coordinator, "async_run_retention", AsyncMock(return_value=1)),
-        patch.object(coordinator, "async_run_statistics_age", AsyncMock(return_value=0)),
+        patch.object(coordinator.retention, "async_run_retention", AsyncMock(return_value=1)),
+        patch.object(coordinator.statistics_age, "async_run", AsyncMock(return_value=0)),
         patch.object(coordinator.event_retention, "async_run", AsyncMock(return_value=0)),
         patch.object(coordinator.thinning, "async_run", AsyncMock(return_value=3)),
     ):
@@ -820,8 +825,8 @@ async def test_each_nightly_step_stopped_by_the_unload_marks_the_run(
     coordinator = entry.runtime_data
     stopped = HomeAssistantError(translation_domain=DOMAIN, translation_key="not_loaded")
     steps = {
-        "retention": (coordinator, "async_run_retention"),
-        "statistics": (coordinator, "async_run_statistics_age"),
+        "retention": (coordinator.retention, "async_run_retention"),
+        "statistics": (coordinator.statistics_age, "async_run"),
         "events": (coordinator.event_retention, "async_run"),
         "backups": (coordinator.thinning, "async_run"),
     }
@@ -865,7 +870,7 @@ async def test_a_cleanup_asked_while_the_unload_waits_stops_as_not_loaded(
     coordinator.lock.closing = True
     try:
         with pytest.raises(HomeAssistantError) as err:
-            await coordinator.async_clean(["files"])
+            await coordinator.cleanup.async_clean(["files"])
     finally:
         coordinator.lock.closing = False
         coordinator.lock.release()
@@ -876,11 +881,11 @@ async def test_changes_asked_for_while_the_entry_unloads_say_so(hass: HomeAssist
     """Not "another cleanup is running": the entry is going, the panel says it is not loaded."""
     coordinator = (await setup_entry(hass)).runtime_data
     calls = [
-        lambda: coordinator.async_check_integrity(),
+        lambda: coordinator.safety.async_check_integrity(),
         lambda: coordinator.purge.async_now(
             {1: ["sensor.a"]}, apply=lambda: None, action="test", details={}
         ),
-        lambda: coordinator.async_clean(["orphans"]),
+        lambda: coordinator.cleanup.async_clean(["orphans"]),
     ]
     coordinator.lock.closing = True
     try:

@@ -123,7 +123,7 @@ async def test_explorer_ws(hass: HomeAssistant, hass_ws_client) -> None:
     assert msg["result"]["roots"][0]["size"] > 0
     coordinator.folders.scanning = config
     with pytest.raises(HomeAssistantError, match="running"):
-        await coordinator.async_folder_scan(config)
+        await coordinator.folders.async_scan(config)
 
 
 def test_scan_reports_progress_and_stops_on_cancel(tmp_path, monkeypatch) -> None:
@@ -209,17 +209,17 @@ async def test_folder_scans_survive_a_restart(hass: HomeAssistant, hass_ws_clien
     await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
     coordinator = entry.runtime_data
-    roots = await coordinator.async_folder_roots()
+    roots = await coordinator.folders.async_roots()
     assert roots["roots"][0]["size"] == size and roots["roots"][0]["scanned_at"]
     assert roots["progress"] is None and roots["scanning"] is None
-    kept = await coordinator.async_folder_browse(config, config)
+    kept = await coordinator.folders.async_browse(config, config)
     assert kept["size"] == size
 
     # a running scan reports progress and can be cancelled
     coordinator.folders.scanning = config
     coordinator.folders._progress = {"root": config, "items": 0, "started": 1.0}  # noqa: SLF001
     coordinator.folders._report(4000)  # noqa: SLF001
-    assert (await coordinator.async_folder_roots())["progress"]["items"] == 4000
+    assert (await coordinator.folders.async_roots())["progress"]["items"] == 4000
     assert coordinator.folders.cancel() == {"cancelled": True}
     coordinator.folders.scanning = None
     coordinator.folders._report(5)  # noqa: SLF001 - after the scan: ignored
@@ -264,7 +264,7 @@ async def test_options_take_extra_folders(hass: HomeAssistant, tmp_path) -> None
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()
     assert entry.options["extra_folders"] == [str(drive)]
-    roots = await entry.runtime_data.async_folder_roots()
+    roots = await entry.runtime_data.folders.async_roots()
     custom = [r for r in roots["roots"] if r["custom"]]
     assert [r["path"] for r in custom] == [str(drive)]
 
@@ -275,7 +275,7 @@ async def test_cancelled_scan_keeps_the_complete_one(hass: HomeAssistant, monkey
     coordinator = entry.runtime_data
     config = hass.config.config_dir
     _folders(Path(config), 4)
-    first = await coordinator.async_folder_scan(config)
+    first = await coordinator.folders.async_scan(config)
     kept = coordinator.folders._kept[config]  # noqa: SLF001
     real = explorer.scan
 
@@ -286,13 +286,13 @@ async def test_cancelled_scan_keeps_the_complete_one(hass: HomeAssistant, monkey
         return real(root, progress=kwargs.get("progress"), cancel=stop)
 
     monkeypatch.setattr(explorer, "scan", _cancelled)
-    cut = await coordinator.async_folder_scan(config)
+    cut = await coordinator.folders.async_scan(config)
     assert cut["cancelled"] is True
     assert coordinator.folders._kept[config] is kept  # noqa: SLF001
     assert first["size"] == kept["dirs"][config]["size"]
     with pytest.raises(HomeAssistantError, match="folder_not_allowed"):
-        await coordinator.async_folder_browse("/etc", "/etc")
+        await coordinator.folders.async_browse("/etc", "/etc")
     # a scan of a folder that is no longer allowed is forgotten
     coordinator.folders._kept["/gone"] = kept  # noqa: SLF001
-    await coordinator.async_folder_roots()
+    await coordinator.folders.async_roots()
     assert "/gone" not in coordinator.folders._kept  # noqa: SLF001

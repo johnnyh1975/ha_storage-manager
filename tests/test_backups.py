@@ -190,12 +190,12 @@ async def test_backup_integration(hass: HomeAssistant, hass_ws_client) -> None:
 async def test_safe_targets_respect_rotation_option(hass: HomeAssistant) -> None:
     """Backups are only part of the safe cleanup when rotation is enabled."""
     entry = await _setup(hass)
-    assert entry.runtime_data.safe_targets() == ["files"]
+    assert entry.runtime_data.safety.safe_targets() == ["files"]
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, "backup_rotation": True}
     )
     await hass.async_block_till_done()
-    assert entry.runtime_data.safe_targets() == ["backups", "files"]
+    assert entry.runtime_data.safety.safe_targets() == ["backups", "files"]
 
 
 def test_rotation_keeps_schedule() -> None:
@@ -292,7 +292,7 @@ async def test_rotation_uses_a_fresh_list(hass: HomeAssistant) -> None:
         patch.object(backup_mod, "async_list", AsyncMock(return_value=failing)) as listing,
         patch.object(backup_mod, "async_apply_rotation", AsyncMock()) as apply,
     ):
-        result = await coordinator.async_clean(["backups"])
+        result = await coordinator.cleanup.async_clean(["backups"])
     listing.assert_awaited()
     apply.assert_not_awaited()
     assert any("not every backup location" in e for e in result["errors"])
@@ -303,7 +303,7 @@ async def test_rotation_uses_a_fresh_list(hass: HomeAssistant) -> None:
         patch.object(backup_mod, "plan_rotation", return_value=[]) as plan,
         patch.object(backup_mod, "async_apply_rotation", AsyncMock(return_value=(0, []))),
     ):
-        await coordinator.async_clean(["backups"])
+        await coordinator.cleanup.async_clean(["backups"])
     assert plan.call_args.args[0] == [item]
 
 
@@ -337,7 +337,7 @@ async def test_damaged_database_keeps_every_backup(hass: HomeAssistant) -> None:
         patch.object(backup_mod, "async_list", AsyncMock(return_value=listing)),
         patch.object(backup_mod, "async_apply_rotation", AsyncMock(return_value=(0, []))) as apply,
     ):
-        await coordinator.async_clean(["backups"])
+        await coordinator.cleanup.async_clean(["backups"])
     assert all(p["action"] == "keep" for p in apply.call_args.args[1])
 
 
@@ -367,7 +367,7 @@ async def test_damage_found_in_the_same_cleanup_keeps_every_backup(
         patch.object(backup_mod, "async_list", AsyncMock(return_value=listing)),
         patch.object(backup_mod, "async_apply_rotation", AsyncMock(return_value=(0, []))) as apply,
     ):
-        await coordinator.async_clean(["backups"])
+        await coordinator.cleanup.async_clean(["backups"])
     assert all(p["action"] == "keep" for p in apply.call_args.args[1])
 
 

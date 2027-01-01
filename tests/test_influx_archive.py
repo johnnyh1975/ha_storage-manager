@@ -116,7 +116,7 @@ async def c(hass: HomeAssistant, server: FakeInflux):
         copy=False, url=server.url, verify_ssl=True, database="ha"
     )
     await hass.async_block_till_done(wait_background_tasks=True)
-    await coordinator.async_influx_status()
+    await coordinator.influx.async_status()
     await coordinator.async_run_analysis()
     server.lines.clear()
     with patch.object(coordinator, "rules_ready", return_value=True):
@@ -124,7 +124,7 @@ async def c(hass: HomeAssistant, server: FakeInflux):
 
 
 async def _on(hass: HomeAssistant, c, *names: str, final: bool = False) -> dict[str, Any]:
-    await c.async_influx_archive_switch(list(names or (POWER,)), on=True, final=final)
+    await c.influx.archive.async_switch(list(names or (POWER,)), on=True, final=final)
     await hass.async_block_till_done(wait_background_tasks=True)
     return c.store.data.influx["archive"]
 
@@ -133,7 +133,7 @@ async def test_since_when_the_archive_can_have_values(hass: HomeAssistant, c) ->
     """As far back as Home Assistant kept them when it began."""
     assert c.influx.archive.status()["from"] is None
     began = (await _on(hass, c))["on"][POWER]["since"]
-    assert c.influx.archive.status()["from"] == began - c.standard_days() * 86400
+    assert c.influx.archive.status()["from"] == began - c.rules.standard() * 86400
 
 
 async def _short(hass: HomeAssistant, c, days: int = 3) -> dict[str, Any]:
@@ -178,7 +178,7 @@ async def test_from_the_switch_to_the_night(
     assert await _kept(hass) == [2, 1] and await _kept(hass, DOOR) == [1]
     assert c.store.data.retention == {POWER: "3", DOOR: "3"}
     assert data["held"] == [DOOR, POWER]
-    status = (await c.async_influx_status())["archive"]
+    status = (await c.influx.async_status())["archive"]
     assert (status["on"], status["short"], status["error"]) == (2, 2, None)
     assert status["last"]["entities"] == 2 and status["last"]["undo"]
     entry = next(e for e in c.store.data.history if e["action"] == "influx_archive")
@@ -193,7 +193,7 @@ async def test_from_the_switch_to_the_night(
     assert (ran["action"], ran["details"]["entities"]) == ("influx_archive_run", 2)
 
     # Undo: the time before is back, and no run deletes the rows again
-    await c.async_undo(entry["details"]["undo"]["id"])
+    await c.undo.async_undo(entry["details"]["undo"]["id"])
     assert c.store.data.retention == {}
     assert await _kept(hass) == [9, 5, 4, 2]
     await c.async_nightly("test")
@@ -215,7 +215,7 @@ async def test_nothing_goes_that_influxdb_does_not_have(
     assert (looked["entity_ids"], looked["stays"]) == ([DOOR], {POWER: "refused"})
     assert await _kept(hass) == [9, 5, 4, 2, 1] and await _kept(hass, DOOR) == [1]
     # also where the user sets the shorter time by hand: every run waits
-    await c.async_apply_recorder_changes(retention={POWER: "3"})
+    await c.retention.async_apply_recorder_changes(retention={POWER: "3"})
     await c.async_nightly("test")
     assert await _kept(hass) == [9, 5, 4, 2, 1]
     assert c.store.data.influx["archive"]["run"]["kept"] == 1
@@ -250,7 +250,7 @@ async def test_influxdb_is_away(hass: HomeAssistant, server: FakeInflux, c) -> N
     assert sensor.state == "on" and "influxdb_archive" in sensor.attributes["problems"]
     with pytest.raises(InfluxError, match="unreachable"):
         await c.async_influx_archive_shorten(1, dry_run=False, expect={POWER: 1})
-    assert (await c.async_influx_archive())["state"] == "unreachable"
+    assert (await c.influx.archive.async_list())["state"] == "unreachable"
     server.broken.clear()
     await c.influx.archive.async_tick()
     assert await _kept(hass) == [2]
@@ -284,7 +284,7 @@ async def test_the_standard_is_held_back_too(hass: HomeAssistant, server: FakeIn
         patch.object(c.rules, "enforced", return_value=True),
         patch.object(c.rules, "standard", return_value=10),
     ):
-        await c.async_keep_standard()
+        await c.standard_run.async_run()
         assert await _kept(hass) == [12, 11, 5, 4, 3]
         assert await _kept(hass, DOOR) == [12, 11, 3]
         await c.influx.archive.async_run()
@@ -349,9 +349,9 @@ async def test_switched_off_again(hass: HomeAssistant, server: FakeInflux, c) ->
     await _short(hass, c)
     assert c.store.data.influx["keep_own"] == {}
     with pytest.raises(InfluxError, match="archived"):
-        await c.async_influx_keep({"own": {POWER: 30}}, dry_run=True, final=False)
+        await c.influx.async_keep({"own": {POWER: 30}}, dry_run=True, final=False)
     # no longer sent: no longer archived either
-    await c.async_influx_switch([POWER], on=False)
+    await c.influx.async_switch([POWER], on=False)
     assert data["on"] == {} and data["held"] == [POWER]
     assert c.store.data.retention == {}
     times = c.influx.keep._times
@@ -369,21 +369,21 @@ async def test_the_time_of_the_archive(hass: HomeAssistant, server: FakeInflux, 
         ("s", f"W,domain=sensor,entity_id={e},source=home value=8 {now - 400 * DAY}")
         for e in ("power", "other")
     ]
-    await c.async_influx_keep({"default": 30}, dry_run=False, final=False)
+    await c.influx.async_keep({"default": 30}, dry_run=False, final=False)
     assert (400, 8.0) in _there(server) and not _there(server, "other")
-    status = (await c.async_influx_status())["keep"]
+    status = (await c.influx.async_status())["keep"]
     assert (status["archive"], status["archived"]) == (None, 1)
-    looked = await c.async_influx_keep({"archive": 365}, dry_run=True, final=False)
+    looked = await c.influx.async_keep({"archive": 365}, dry_run=True, final=False)
     assert (looked["points"], looked["archived"], looked["names"]) == (1, 1, [POWER])
     with pytest.raises(HomeAssistantError, match="Unsupported"):
-        await c.async_influx_keep({"archive": 7}, dry_run=True, final=False)
-    await c.async_influx_keep({"archive": 365}, dry_run=False, final=False)
+        await c.influx.async_keep({"archive": 7}, dry_run=True, final=False)
+    await c.influx.async_keep({"archive": 365}, dry_run=False, final=False)
     assert (400, 8.0) not in _there(server)
     archive = c.store.data.influx["archive"]
     assert archive["keep"] == 365
     entry = c.store.data.history[-1]
     assert entry["details"]["archive"] == 365
-    await c.async_undo(entry["details"]["undo"]["id"])
+    await c.undo.async_undo(entry["details"]["undo"]["id"])
     assert (400, 8.0) in _there(server) and archive["keep"] is None
 
 
@@ -394,13 +394,13 @@ async def test_what_cannot_be_archived(hass: HomeAssistant, server: FakeInflux, 
 
     async def why() -> str:
         with pytest.raises(InfluxError) as err:
-            await c.async_influx_archive_switch([POWER], on=True)
+            await c.influx.archive.async_switch([POWER], on=True)
         assert data.influx["archive"]["on"] == {}
         return err.value.key
 
     server.retention = "720h0m0s"
     assert await why() == "keeps"
-    assert (await c.async_influx_archive())["state"] == "keeps"
+    assert (await c.influx.archive.async_list())["state"] == "keeps"
     server.retention = "0s"
     data.integrity = {"result": "corrupt"}
     assert await why() == "damaged"
@@ -427,11 +427,11 @@ async def test_what_cannot_be_archived(hass: HomeAssistant, server: FakeInflux, 
         patch.object(c.influx.pick, "async_unsent", return_value=[POWER]),
         pytest.raises(InfluxError, match="lines"),
     ):
-        await c.async_influx_archive_switch([POWER], on=True)
+        await c.influx.archive.async_switch([POWER], on=True)
     # it records nothing any more: no longer archived
     c.tiers.set_tier("sensor.kept_back", "drop")
     assert data.influx["archive"]["on"] == {}
-    rows = (await c.async_influx_archive())["rows"]
+    rows = (await c.influx.archive.async_list())["rows"]
     assert archive.status()["on"] == 0 and rows[POWER]["on"] is False
 
 
@@ -540,7 +540,7 @@ async def test_a_rule_waits_too(hass: HomeAssistant, server: FakeInflux, c) -> N
         patch.object(c.rules_enforced, "async_due", return_value={POWER: "3"}),
         patch.object(c.rules, "resolve", return_value=rule),
     ):
-        await c.async_run_retention(include_drop=False, include_daily=True)
+        await c.retention.async_run_retention(include_drop=False, include_daily=True)
         assert await _kept(hass) == [9, 5, 4, 2, 1]
         await c.influx.archive.async_run()
     assert await _kept(hass) == [2, 1]
@@ -578,9 +578,9 @@ async def test_something_unexpected(hass: HomeAssistant, server: FakeInflux, c) 
     with patch.object(archive, "async_run", side_effect=RuntimeError):
         await c.async_nightly("test")
         data["error"] = "x"
-        await c.async_influx_tick(dt_util.now())
+        await c.influx.async_tick(dt_util.now())
     # switched off: nothing fails any more
-    await c.async_influx_archive_switch([POWER], on=False)
+    await c.influx.archive.async_switch([POWER], on=False)
     assert data["error"] is None and archive.deadline() is None
 
 
@@ -594,40 +594,40 @@ async def test_influxdb_3(hass: HomeAssistant, server: FakeInflux, c) -> None:
         data = await _on(hass, c)
         assert data["error"] is None and data["on"][POWER]["values"] == 4
     with patch.object(InfluxClient, "async_same_place", asked):
-        assert (await c.async_influx_archive(3))["state"] == "answer"
+        assert (await c.influx.archive.async_list(3))["state"] == "answer"
 
 
 async def test_what_was_to_stay_longer_is_named(hass: HomeAssistant, server: FakeInflux, c) -> None:
     """A longer time is not proposed away, the preview names it, and it comes back."""
     c.store.data.retention[POWER] = "400"
     with patch.object(influx_archive, "WORTH_BYTES", 1):
-        rows = (await c.async_influx_archive(3))["rows"]
+        rows = (await c.influx.archive.async_list(3))["rows"]
     assert rows[POWER]["longer"] == 400 and "worth" not in rows[POWER]
     assert "longer" not in rows[DOOR] and rows[DOOR]["worth"]
     # held for a day because a rule stopped, and nobody was asked yet
     with patch.object(c.rules, "held", return_value={DOOR: 90}):
-        rows = (await c.async_influx_archive(3))["rows"]
+        rows = (await c.influx.archive.async_list(3))["rows"]
     assert (rows[POWER]["longer"], rows[DOOR]["longer"]) == (400, 90)
     await _on(hass, c, POWER, DOOR)
     looked = await _short(hass, c)
     assert looked["were_longer"] == {POWER: 400}
     assert c.store.data.retention == {POWER: "3", DOOR: "3"}
-    rows = (await c.async_influx_archive(3))["rows"]
+    rows = (await c.influx.archive.async_list(3))["rows"]
     assert (rows[POWER]["before"], rows[DOOR]["before"]) == (400, 10)
     # a file of the settings holds the times from before: elsewhere there is no archive
-    assert c.settings_export()["content"]["settings"]["retention"] == {POWER: "400"}
+    assert c.settings_copy.export()["content"]["settings"]["retention"] == {POWER: "400"}
     # loaded here again, it changes nothing: the archive stays
-    looked = await c.async_settings_preview(content=c.settings_export()["content"])
+    looked = await c.settings_copy.async_preview(content=c.settings_copy.export()["content"])
     assert looked["changes"] == []
     # one without a time of its own goes back to its rule
     rule = {DOOR: {"tier": "90", "rule": "area:hall"}}
     with patch.object(c.rules, "resolve", return_value=rule):
-        rows = (await c.async_influx_archive(3))["rows"]
+        rows = (await c.influx.archive.async_list(3))["rows"]
     assert (rows[POWER]["before"], rows[DOOR]["before"]) == (400, 90)
     # and after a restart it is known as well
     kept = ManagerData.from_dict(c.store.data.as_dict()).influx["archive"]["on"]
     assert kept[POWER]["before"] == "400"
-    await c.async_influx_archive_switch([POWER, DOOR], on=False)
+    await c.influx.archive.async_switch([POWER, DOOR], on=False)
     assert c.store.data.retention == {POWER: "400"}
 
 
@@ -637,14 +637,14 @@ async def test_other_previews_say_what_goes_at_night(
     """A shorter time for an archived entity deletes nothing at once, but says so."""
     await _on(hass, c)
     await _short(hass, c, 7)
-    looked = await c.async_apply_preview(retention={POWER: "1"}, excluded={})
+    looked = await c.retention.async_apply_preview(retention={POWER: "1"}, excluded={})
     assert looked["entities"] == 0 and looked["safety"] is None
     assert (looked["archived"]["entities"], looked["archived"]["names"]) == (1, [POWER])
-    looked = await c.async_apply_preview(retention={DOOR: "1"}, excluded={})
+    looked = await c.retention.async_apply_preview(retention={DOOR: "1"}, excluded={})
     assert looked["entities"] == 1 and looked["archived"] is None
-    content = c.settings_export()["content"]
+    content = c.settings_copy.export()["content"]
     content["settings"]["retention"] = {POWER: "1"}
-    looked = await c.async_settings_preview(content=content)
+    looked = await c.settings_copy.async_preview(content=content)
     assert looked["entities"] == 0 and looked["archived"]["names"] == [POWER]
 
 
@@ -667,17 +667,17 @@ async def test_never_shortened_and_no_longer_archived(
     hass: HomeAssistant, server: FakeInflux, c
 ) -> None:
     """Home Assistant's own purge took old values: the time for all does not take the copy."""
-    await c.async_influx_keep({"default": 30}, dry_run=False, final=False)
+    await c.influx.async_keep({"default": 30}, dry_run=False, final=False)
     await _on(hass, c)
     _old(server, 30.5)
-    await c.async_influx_archive_switch([POWER], on=False)
+    await c.influx.archive.async_switch([POWER], on=False)
     assert c.store.data.influx["archive"]["held"] == [POWER]
     await _night(c)
     assert 8.0 in [value for _at, value in _there(server)]
 
 
 async def test_never_shortened_and_renamed(hass: HomeAssistant, server: FakeInflux, c) -> None:
-    await c.async_influx_keep({"default": 30}, dry_run=False, final=False)
+    await c.influx.async_keep({"default": 30}, dry_run=False, final=False)
     data = await _on(hass, c)
     _old(server, 30.5)
     assert c.influx.follow_rename(POWER, "sensor.new")
@@ -699,28 +699,28 @@ async def test_switched_on_and_off_at_once_holds_nothing(
         data = await _on(hass, c)
     data["on"][POWER]["checked"] = None
     with patch.object(c.rules, "enforced", return_value=True):
-        await c.async_influx_archive_switch([POWER], on=False)
+        await c.influx.archive.async_switch([POWER], on=False)
     assert data["on"] == {} and data["held"] == []
 
 
 async def test_the_archive_has_a_shorter_time(hass: HomeAssistant, server: FakeInflux, c) -> None:
     """Kept for ever in InfluxDB so far, and 365 days in the archive: said, and confirmed."""
     await _on(hass, c, DOOR)
-    await c.async_influx_keep({"archive": 365}, dry_run=False, final=False)
+    await c.influx.async_keep({"archive": 365}, dry_run=False, final=False)
     _old(server, 365.5)
-    rows = (await c.async_influx_archive(3))["rows"]
+    rows = (await c.influx.archive.async_list(3))["rows"]
     assert rows[POWER]["ends"] == 365 and "ends" not in rows[DOOR]
     with pytest.raises(InfluxError, match="archive_ends"):
         await _on(hass, c)
     await _night(c)
     assert 8.0 in [value for _at, value in _there(server)]
-    await c.async_influx_archive_switch([POWER], on=True, final=True)
+    await c.influx.archive.async_switch([POWER], on=True, final=True)
     await hass.async_block_till_done(wait_background_tasks=True)
     await _night(c)
     assert 8.0 not in [value for _at, value in _there(server)]
     # one that InfluxDB keeps no longer than the archive needs no question
-    await c.async_influx_archive_switch([POWER, DOOR], on=False)
-    rows = (await c.async_influx_archive(3))["rows"]
+    await c.influx.archive.async_switch([POWER, DOOR], on=False)
+    rows = (await c.influx.archive.async_list(3))["rows"]
     assert "ends" not in rows[POWER]
 
 
@@ -728,14 +728,14 @@ async def test_off_while_values_wait(hass: HomeAssistant, server: FakeInflux, c)
     """InfluxDB lacks a value, so older ones wait here: off means they go, which is asked first."""
     server.refuses.add("value=2.5")
     await _on(hass, c)
-    rows = (await c.async_influx_archive(3))["rows"]
+    rows = (await c.influx.archive.async_list(3))["rows"]
     assert "loses" not in rows[POWER]  # only Home Assistant's own purge, as without archive
-    await c.async_apply_recorder_changes(retention={POWER: "3"})
+    await c.retention.async_apply_recorder_changes(retention={POWER: "3"})
     await c.async_nightly("test")
     assert await _kept(hass) == [9, 5, 4, 2, 1]
-    loses = (await c.async_influx_archive(3))["rows"][POWER]["loses"]
+    loses = (await c.influx.archive.async_list(3))["rows"][POWER]["loses"]
     assert loses["days"] == 3 and loses["bytes"] > 0
-    for switch in (c.async_influx_archive_switch, c.async_influx_switch):
+    for switch in (c.influx.archive.async_switch, c.influx.async_switch):
         with pytest.raises(InfluxError, match="archive_loses"):
             await switch([POWER], on=False)
     await c.async_nightly("test")
@@ -750,11 +750,11 @@ async def test_off_while_values_wait(hass: HomeAssistant, server: FakeInflux, c)
     with patch.dict(entities[POWER], {"oldest": time.time() - 40 * DAY}):
         assert await archive._async_loses([POWER]) == {}
         with patch.object(c.rules, "enforced", return_value=True):
-            assert (await archive._async_loses([POWER]))[POWER]["days"] == c.standard_days()
+            assert (await archive._async_loses([POWER]))[POWER]["days"] == c.rules.standard()
         with patch.object(c.rules_enforced, "async_enforced", return_value={POWER: "5"}):
             assert (await archive._async_loses([POWER]))[POWER]["days"] == 5
     c.store.data.retention[POWER] = "3"
-    await c.async_influx_archive_switch([POWER], on=False, final=True)
+    await c.influx.archive.async_switch([POWER], on=False, final=True)
     await c.async_nightly("test")
     assert await _kept(hass) == [2, 1]
 
@@ -805,7 +805,7 @@ async def test_a_rule_for_the_last_hour(hass: HomeAssistant, server: FakeInflux,
         patch.object(c.rules_enforced, "async_due", return_value={POWER: "drop"}),
         patch.object(c.rules, "resolve", return_value=rule),
     ):
-        await c.async_run_retention(include_drop=True, include_daily=False)
+        await c.retention.async_run_retention(include_drop=True, include_daily=False)
         assert c.influx.archive._due == {POWER: 1}
         await c.influx.archive.async_run()
         assert await _kept(hass) == [9, 5, 4, 2, 1]
@@ -930,7 +930,7 @@ async def test_a_cleanup_names_what_is_not_in_the_archive(
     await _on(hass, c, POWER, DOOR)
     await _age(hass, POWER, [12, 11, 4, 2, 1])
     await c.async_run_analysis()
-    purge = (await c.async_preview(["purge"]))["purge"]
+    purge = (await c.cleanup.async_preview(["purge"]))["purge"]
     assert purge["archived"] == {"entities": 1, "names": [POWER]}
     await _age(hass, POWER, [9, 8, 4, 2, 1])
     await c.async_run_analysis()
@@ -942,7 +942,7 @@ async def test_a_server_that_does_not_say_how_long_it_keeps(
 ) -> None:
     """Unknown is not "for ever": nothing is archived there."""
     with patch.object(InfluxClient, "async_duration", return_value=(False, None)):
-        assert (await c.async_influx_archive())["state"] == "keeps_unknown"
+        assert (await c.influx.archive.async_list())["state"] == "keeps_unknown"
 
 
 async def test_the_very_value(hass: HomeAssistant, c) -> None:
@@ -967,10 +967,10 @@ async def test_a_file_of_the_settings_keeps_the_standard(
     c.store.data.group_optout = [POWER]
     await _on(hass, c)
     await _short(hass, c)
-    content = c.settings_export()["content"]
+    content = c.settings_copy.export()["content"]
     settings = content["settings"]
     assert settings["standard_kept"] == [POWER] and settings["retention"] == {}
-    assert (await c.async_settings_preview(content=content))["changes"] == []
+    assert (await c.settings_copy.async_preview(content=content))["changes"] == []
 
 
 async def test_undo_never_shortens_an_archived_one(
@@ -999,11 +999,11 @@ async def test_archived_with_lines_in_yaml(hass: HomeAssistant, server: FakeInfl
     assert await async_setup_component(hass, "influxdb", {"influxdb": lines})
     c = (await setup_entry(hass)).runtime_data
     await _record(hass, POWER, {9: "1.5", 5: "2.5", 4: "unavailable", 2: "3.5", 1: "4.5"})
-    await c.async_influx_status()
+    await c.influx.async_status()
     await c.async_run_analysis()
     server.lines.clear()
     with patch.object(c, "rules_ready", return_value=True):
-        assert (await c.async_influx_archive())["state"] == "ready"
+        assert (await c.influx.archive.async_list())["state"] == "ready"
         data = await _on(hass, c)
         assert (data["on"][POWER]["values"], data["on"][POWER]["problem"]) == (4, None)
         assert _there(server) == [(9, 1.5), (5, 2.5), (2, 3.5), (1, 4.5)]

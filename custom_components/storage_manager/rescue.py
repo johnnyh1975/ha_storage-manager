@@ -1022,7 +1022,7 @@ class Rescue:
             self._stop.clear()
             try:
                 try:
-                    await self._c.async_safety(skip_backup=True, backup_needed=False)
+                    await self._c.safety.async_safety(skip_backup=True, backup_needed=False)
                 except safety.SafetyError as err:
                     return {"blocked": err.reason, "detail": err.detail}
                 need = self._space(scan["hours"])

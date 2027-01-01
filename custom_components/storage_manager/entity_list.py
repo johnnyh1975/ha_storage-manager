@@ -335,7 +335,7 @@ class EntityList:
         """Detail sheet data for one entity."""
         detail = await database.async_entity_detail(self._c.hass, entity_id)
         usage = (await self._c.usage.async_get({entity_id})).get(entity_id)
-        advice = (await self._c.async_advice()).get(entity_id)
+        advice = (await self._c.advice.async_advice()).get(entity_id)
         analysis = self._c.store.data.analysis or {}
         info = (analysis.get("entities") or {}).get(entity_id, {})
         return {
@@ -416,7 +416,7 @@ class EntityList:
         if not stats and (sizes := await recorder_usage.async_entity_sizes(hass)):
             stats, source = sizes, "recorder"
         data = self._c.store.data
-        advice = await self._c.async_advice()
+        advice = await self._c.advice.async_advice()
         top = advisor.mark_top({e: int(i.get("est_bytes", 0)) for e, i in stats.items()})
         statistics = (data.analysis or {}).get("statistics") or {}
         ids = (

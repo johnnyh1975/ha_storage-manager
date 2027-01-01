@@ -644,7 +644,9 @@ class _Run:
     async def async_make_safe(self) -> None:
         """Run the safety chain and write the undo file; raises safety.SafetyError."""
         planned = self._c.undo_files.planned(["statistics"])
-        chain = await self._c.async_safety(skip_backup=planned, delete_bytes=0, backup_needed=True)
+        chain = await self._c.safety.async_safety(
+            skip_backup=planned, delete_bytes=0, backup_needed=True
+        )
         if planned:
             spec = undo.Spec(statistics=sorted({self.statistic_id, self.target}))
             self.undo_info = await self._c.undo_files.async_protect(spec, 0, False, chain)

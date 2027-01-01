@@ -132,10 +132,10 @@ async def test_found_explained_and_left_out(
     assert c.store.data.history[-1]["action"] == "influx_attribute_out"
 
     # beside "send less" both are left out
-    await c.async_influx_sparse(True)
+    await c.influx.async_sparse(True)
     left = yaml.safe_load(_file(hass).read_text())["influxdb"]["ignore_attributes"]
     assert "state" in left and "friendly_name" in left
-    await c.async_influx_sparse(False)
+    await c.influx.async_sparse(False)
 
     # and back: our file holds nothing any more
     found = (await _ws(client, {**asked, "out": False}))["result"]

@@ -117,7 +117,7 @@ async def test_another_file_with_open_changes(hass: HomeAssistant) -> None:
         assert preview["missing_days"] == 9
         result = await coordinator.async_rescue(preview["id"])
         assert len(await _hours(hass, METER)) == len(await _hours(hass, TEMP)) == 105
-        assert (await coordinator.async_undo(result["undo"]["id"]))["removed"] == 200
+        assert (await coordinator.undo.async_undo(result["undo"]["id"]))["removed"] == 200
         assert [p.read_bytes() for p in both] == was
         assert not list(rescue.work_dir(hass.config.config_dir).glob("*"))
     finally:

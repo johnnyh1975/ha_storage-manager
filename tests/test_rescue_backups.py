@@ -154,7 +154,7 @@ async def test_from_a_backup(
     assert preview["missing_days"] == 9
     result = await coordinator.async_rescue(preview["id"])
     assert len(await _hours(hass, METER)) == len(await _hours(hass, TEMP)) == 105
-    assert (await coordinator.async_undo(result["undo"]["id"]))["removed"] == 200
+    assert (await coordinator.undo.async_undo(result["undo"]["id"]))["removed"] == 200
     assert path.read_bytes() == was
     _nothing_left(hass)
 

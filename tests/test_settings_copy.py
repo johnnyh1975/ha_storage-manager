@@ -85,14 +85,14 @@ def _device(hass: HomeAssistant, key: str, name: str) -> tuple[str, str]:
 
 def _file(coordinator: Any, **settings: Any) -> dict[str, Any]:
     """An exported file with these sections changed."""
-    content = json.loads(json.dumps(coordinator.settings_export()["content"]))
+    content = json.loads(json.dumps(coordinator.settings_copy.export()["content"]))
     content["settings"].update(settings)
     return content
 
 
 async def _load(coordinator: Any, **source: Any) -> dict[str, Any]:
-    preview = await coordinator.async_settings_preview(**source)
-    return await coordinator.async_settings_load(preview["token"], **source)
+    preview = await coordinator.settings_copy.async_preview(**source)
+    return await coordinator.settings_copy.async_load(preview["token"], **source)
 
 
 def _keys(preview: dict[str, Any]) -> dict[str, int]:
@@ -122,21 +122,21 @@ async def test_a_state_is_kept_per_change_and_survives_a_reload(hass: HomeAssist
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     await _record(hass, "sensor.a")
-    assert coordinator.settings_states()["states"] == []
-    coordinator.set_tier("sensor.a", "7")
+    assert coordinator.settings_copy.states()["states"] == []
+    coordinator.tiers.set_tier("sensor.a", "7")
     coordinator.async_update_listeners()
-    coordinator.set_kind_rules({"noise": "3"})
-    states = coordinator.settings_states()["states"]
+    coordinator.advice.set_kind_rules({"noise": "3"})
+    states = coordinator.settings_copy.states()["states"]
     # newest first: before the kind's rule, and before both
     assert [_keys(s) for s in states] == [{"kind_rules": 1}, {"kind_rules": 1, "retention": 1}]
     assert states[0]["at"] == states[1]["until"]
     # nothing changed: nothing new
     coordinator.async_update_listeners()
-    assert len(coordinator.settings_states()["states"]) == 2
+    assert len(coordinator.settings_copy.states()["states"]) == 2
 
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done(wait_background_tasks=True)
-    again = entry.runtime_data.settings_states()["states"]
+    again = entry.runtime_data.settings_copy.states()["states"]
     assert [s["id"] for s in again] == [s["id"] for s in states]
     # the closed instance writes nothing any more
     coordinator.settings_copy.note()
@@ -147,13 +147,13 @@ async def test_a_state_is_kept_per_change_and_survives_a_reload(hass: HomeAssist
     long = copy._states[0]
     long["at"] -= 3600
     for days in range(STATES_KEPT + 5):
-        entry.runtime_data.set_statistic_forever(f"import:{days}", True)
+        entry.runtime_data.statistics_age.set_forever(f"import:{days}", True)
         copy.note()
-    assert len(entry.runtime_data.settings_states()["states"]) == STATES_KEPT
+    assert len(entry.runtime_data.settings_copy.states()["states"]) == STATES_KEPT
     assert copy._states[0] is long
     for state in copy._states[:-1]:
         state["at"] = state["until"] - 3600
-    entry.runtime_data.set_statistic_forever("import:last", True)
+    entry.runtime_data.statistics_age.set_forever("import:last", True)
     copy.note()
     assert long not in copy._states
     assert len(copy._states) == STATES_KEPT + 1
@@ -178,7 +178,7 @@ async def test_damaged_states_are_left_out(
         "data": {"states": ["x", {"id": "a" * 16, "at": 1, "seen": 1, "settings": {}}]},
     }
     coordinator = (await setup_entry(hass)).runtime_data
-    assert coordinator.settings_states() == {"states": [], "loading": False}
+    assert coordinator.settings_copy.states() == {"states": [], "loading": False}
     assert settings_copy._stored_states(None) == []
 
 
@@ -186,22 +186,22 @@ async def test_what_storage_manager_changes_itself_is_no_new_state(hass: HomeAss
     """A followed rename and a new sensor's automatic rule, but not a change by hand."""
     coordinator = (await setup_entry(hass)).runtime_data
     _, plug = _device(hass, "a", "Plug")
-    coordinator.set_tier(plug, "7")
+    coordinator.tiers.set_tier(plug, "7")
     coordinator.async_update_listeners()
-    before = len(coordinator.settings_states()["states"])
+    before = len(coordinator.settings_copy.states()["states"])
     er.async_get(hass).async_update_entity(plug, new_entity_id="sensor.renamed")
     await hass.async_block_till_done()
     assert coordinator.store.data.retention == {"sensor.renamed": "7"}
     coordinator.store.data.retention["sensor.new"] = "3"
     coordinator.store.data.auto_applied = ["sensor.new"]
-    assert len(coordinator.settings_states()["states"]) == before
+    assert len(coordinator.settings_copy.states()["states"]) == before
     # the automatic rule changed by hand: that is one
-    coordinator.set_tier("sensor.new", "1")
-    assert len(coordinator.settings_states()["states"]) == before + 1
+    coordinator.tiers.set_tier("sensor.new", "1")
+    assert len(coordinator.settings_copy.states()["states"]) == before + 1
 
     # the state before the rename names the entity as it is called now
-    oldest = coordinator.settings_states()["states"][-1]["id"]
-    assert (await coordinator.async_settings_preview(state_id=oldest))["left_out"] == []
+    oldest = coordinator.settings_copy.states()["states"][-1]["id"]
+    assert (await coordinator.settings_copy.async_preview(state_id=oldest))["left_out"] == []
 
 
 async def test_noting_never_breaks_an_update(
@@ -219,15 +219,15 @@ async def test_bringing_a_state_back_deletes_what_its_preview_named_with_undo(
     coordinator = (await setup_entry(hass)).runtime_data
     device, plug = _device(hass, "a", "Plug")
     await _record(hass, "sensor.a", "sensor.b", plug)
-    coordinator.set_tier("sensor.a", "drop")
+    coordinator.tiers.set_tier("sensor.a", "drop")
     coordinator.store.data.group_rules[f"device:{device}"] = "drop"
     coordinator.async_update_listeners()
     # changed by mistake: both back to the standard
-    coordinator.set_tier("sensor.a", TIER_STANDARD)
+    coordinator.tiers.set_tier("sensor.a", TIER_STANDARD)
     coordinator.store.data.group_rules.clear()
-    state = coordinator.settings_states()["states"][0]["id"]
+    state = coordinator.settings_copy.states()["states"][0]["id"]
 
-    preview = await coordinator.async_settings_preview(state_id=state)
+    preview = await coordinator.settings_copy.async_preview(state_id=state)
     assert preview["source"]["kind"] == "state"
     assert preview["entity_ids"] == ["sensor.a", plug]
     assert preview["safety"]["backup"]["action"] == "undo"
@@ -236,7 +236,7 @@ async def test_bringing_a_state_back_deletes_what_its_preview_named_with_undo(
     # nothing happened yet
     assert await _rows(hass, "sensor.a") == 3
 
-    result = await coordinator.async_settings_load(preview["token"], state_id=state)
+    result = await coordinator.settings_copy.async_load(preview["token"], state_id=state)
     await async_wait_recording_done(hass)
     assert result["blocked"] is None
     data = coordinator.store.data
@@ -246,16 +246,16 @@ async def test_bringing_a_state_back_deletes_what_its_preview_named_with_undo(
     assert [await _rows(hass, e) for e in ("sensor.a", "sensor.b", plug)] == [0, 3, 0]
     assert data.history[-1]["action"] == "settings_loaded"
     # the settings before it are a state themselves: the way back
-    assert _keys(coordinator.settings_states()["states"][0]) == {
+    assert _keys(coordinator.settings_copy.states()["states"][0]) == {
         "retention": 1,
         "standard_kept": 1,
         "group_rules": 1,
     }
 
-    await coordinator.async_undo(result["undo"]["id"])
+    await coordinator.undo.async_undo(result["undo"]["id"])
     await async_wait_recording_done(hass)
     assert [await _rows(hass, e) for e in ("sensor.a", plug)] == [3, 3]
-    assert coordinator.tier_of("sensor.a") == TIER_STANDARD
+    assert coordinator.rules.tier_of("sensor.a") == TIER_STANDARD
     assert data.group_rules == {}
 
 
@@ -263,9 +263,9 @@ async def test_a_load_that_would_do_something_else_by_now_asks_again(hass: HomeA
     coordinator = (await setup_entry(hass)).runtime_data
     await _record(hass, "sensor.a", "sensor.b")
     content = _file(coordinator, retention={"sensor.a": "drop"})
-    preview = await coordinator.async_settings_preview(content=content)
-    coordinator.set_tier("sensor.b", "1")
-    result = await coordinator.async_settings_load(preview["token"], content=content)
+    preview = await coordinator.settings_copy.async_preview(content=content)
+    coordinator.tiers.set_tier("sensor.b", "1")
+    result = await coordinator.settings_copy.async_load(preview["token"], content=content)
     assert result["changed"] is True
     assert _keys(result["preview"]) == {"retention": 2}
     assert await _rows(hass, "sensor.a") == 3
@@ -297,24 +297,24 @@ async def test_no_shape_of_a_section_breaks_a_load(hass: HomeAssistant, value: A
     before = coordinator.settings_copy.current()
     for section in SECTIONS:
         content = _file(coordinator, **{section: value})
-        await coordinator.async_settings_preview(content=content)
+        await coordinator.settings_copy.async_preview(content=content)
         # and one level deeper, with the names that exist
         if isinstance(before[section], dict):
             inner = dict.fromkeys(before[section], value)
             content = _file(coordinator, **{section: inner})
-            await coordinator.async_settings_preview(content=content)
+            await coordinator.settings_copy.async_preview(content=content)
     content = _file(coordinator, **dict.fromkeys(SECTIONS, value), devices=value)
     await _load(coordinator, content=content)
 
 
 async def test_a_state_from_before_a_section_existed_leaves_it_alone(hass: HomeAssistant) -> None:
     coordinator = (await setup_entry(hass)).runtime_data
-    coordinator.set_kind_rules({"noise": "3"})
+    coordinator.advice.set_kind_rules({"noise": "3"})
     copy = coordinator.settings_copy
     del copy._states[0]["settings"]["kept_files"]
     coordinator.store.data.kept_files = [KEEPABLE[0]]
     assert _stored_states({"states": copy._states}) == copy._states
-    state = coordinator.settings_states()["states"][-1]
+    state = coordinator.settings_copy.states()["states"][-1]
     assert _keys(state) == {"kind_rules": 1}
     await _load(coordinator, state_id=state["id"])
     assert coordinator.store.data.kept_files == [KEEPABLE[0]]
@@ -323,18 +323,18 @@ async def test_a_state_from_before_a_section_existed_leaves_it_alone(hass: HomeA
 async def test_one_load_at_a_time(hass: HomeAssistant) -> None:
     coordinator = (await setup_entry(hass)).runtime_data
     content = _file(coordinator, kind_rules={"noise": "3"})
-    token = (await coordinator.async_settings_preview(content=content))["token"]
+    token = (await coordinator.settings_copy.async_preview(content=content))["token"]
     async with coordinator.lock:
         with pytest.raises(HomeAssistantError, match="Another cleanup"):
-            await coordinator.async_settings_load(token, content=content)
+            await coordinator.settings_copy.async_load(token, content=content)
     copy = coordinator.settings_copy
     copy._loading = True
     with pytest.raises(HomeAssistantError, match="Another cleanup"):
-        await coordinator.async_settings_load(token, content=content)
+        await coordinator.settings_copy.async_load(token, content=content)
     # a page opened meanwhile can say so
-    assert coordinator.settings_states()["loading"] is True
+    assert coordinator.settings_copy.states()["loading"] is True
     copy._loading = False
-    assert coordinator.settings_states()["loading"] is False
+    assert coordinator.settings_copy.states()["loading"] is False
     real = copy._async_plan
 
     async def meanwhile(*args: Any) -> Any:
@@ -346,7 +346,7 @@ async def test_one_load_at_a_time(hass: HomeAssistant) -> None:
         patch.object(copy, "_async_plan", meanwhile),
         pytest.raises(HomeAssistantError, match="Another cleanup"),
     ):
-        await coordinator.async_settings_load(token, content=content)
+        await coordinator.settings_copy.async_load(token, content=content)
     copy._loading = False
 
 
@@ -388,7 +388,7 @@ async def test_a_file_brings_everything_to_another_home_assistant(hass: HomeAssi
     assert result["restart_required"] is True
     # one entry in the activity, and the same file again changes nothing
     assert [h["action"] for h in coordinator.store.data.history].count("recorder_changes") == 0
-    assert (await coordinator.async_settings_preview(content=content))["changes"] == []
+    assert (await coordinator.settings_copy.async_preview(content=content))["changes"] == []
 
 
 async def test_what_this_home_assistant_does_not_have_is_left_out(hass: HomeAssistant) -> None:
@@ -418,7 +418,7 @@ async def test_what_this_home_assistant_does_not_have_is_left_out(hass: HomeAssi
         options={"notify_services": ["gone"], "extra_folders": ["/nowhere", "/a\0b"]},
         small_backups={"on": True, "agents": ["cloud.gone"], "addons": ["app_gone"], "every": 2},
     )
-    preview = await coordinator.async_settings_preview(content=content)
+    preview = await coordinator.settings_copy.async_preview(content=content)
     assert _left(preview) == {
         "entities": ["sensor.elsewhere"],
         "packages": ["plug", "sensor.a"],
@@ -449,7 +449,7 @@ async def test_two_devices_that_match_the_same_one_are_left_out(hass: HomeAssist
         group_rules={"device:x": "3", "device:y": "drop"},
         devices={"x": was, "y": was},
     )
-    preview = await coordinator.async_settings_preview(content=content)
+    preview = await coordinator.settings_copy.async_preview(content=content)
     assert (preview["changes"], _left(preview)) == ([], {"devices": ["Washer"]})
 
 
@@ -473,7 +473,7 @@ async def test_nonsense_in_a_file_is_named_and_left_out(hass: HomeAssistant) -> 
         options={"keep_daily": 0, "nightly_run": 1, "extra_folders": [1], "token": "x"},
         small_backups={"every": 5, "keep": 1, "on": "yes"},
     )
-    preview = await coordinator.async_settings_preview(content=content)
+    preview = await coordinator.settings_copy.async_preview(content=content)
     assert _keys(preview) == {"filters": 1, "statistics_limits": 1}
     named = _left(preview)["not_understood"]
     assert {"standard_kept", "1", "no id", "purge_keep_days", "auto_purge"} <= set(named)
@@ -499,9 +499,9 @@ async def test_nonsense_in_a_file_is_named_and_left_out(hass: HomeAssistant) -> 
 async def test_a_wrong_file_is_refused(hass: HomeAssistant, content: Any, error: str) -> None:
     coordinator = (await setup_entry(hass)).runtime_data
     with pytest.raises(HomeAssistantError, match=error):
-        await coordinator.async_settings_preview(content=content)
+        await coordinator.settings_copy.async_preview(content=content)
     with pytest.raises(HomeAssistantError, match="settings_state_gone"):
-        await coordinator.async_settings_preview(state_id="0" * 16)
+        await coordinator.settings_copy.async_preview(state_id="0" * 16)
 
 
 async def test_a_file_from_before_a_rename_finds_the_entity(hass: HomeAssistant) -> None:
@@ -543,7 +543,7 @@ async def test_settings_of_the_users_own_yaml_are_not_touched(hass: HomeAssistan
     content = _file(coordinator)
     assert content["settings"]["recorder"] == {"purge_keep_days": 10, "commit_interval": 7}
     content["settings"]["recorder"] = {"purge_keep_days": 3, "auto_repack": False}
-    preview = await coordinator.async_settings_preview(content=content)
+    preview = await coordinator.settings_copy.async_preview(content=content)
     assert _left(preview) == {"yaml": ["commit_interval", "purge_keep_days"]}
     assert preview["standard"] is None
     await _load(coordinator, content=content)
@@ -557,20 +557,20 @@ async def test_a_shorter_standard_and_the_purge_switched_on_are_named(hass: Home
     days = instance.keep_days
     coordinator.store.data.settings = {"purge_keep_days": days}
     shorter = _file(coordinator, recorder={"purge_keep_days": 2})
-    preview = await coordinator.async_settings_preview(content=shorter)
+    preview = await coordinator.settings_copy.async_preview(content=shorter)
     assert preview["standard"] == {"from": days, "to": 2, "purge_on": False, "bytes": 0}
     longer = _file(coordinator, recorder={"purge_keep_days": days + 5})
-    assert (await coordinator.async_settings_preview(content=longer))["standard"] is None
+    assert (await coordinator.settings_copy.async_preview(content=longer))["standard"] is None
     off = _file(coordinator, recorder={"purge_keep_days": 2, "auto_purge": False})
-    assert (await coordinator.async_settings_preview(content=off))["standard"] is None
+    assert (await coordinator.settings_copy.async_preview(content=off))["standard"] is None
     with patch.object(instance, "auto_purge", False):
         on = _file(coordinator, recorder={"purge_keep_days": days, "auto_purge": True})
-        preview = await coordinator.async_settings_preview(content=on)
+        preview = await coordinator.settings_copy.async_preview(content=on)
         assert preview["standard"]["purge_on"] is True
         # kept longer has no meaning while nothing is purged
         await _record(hass, "sensor.a")
         long = _file(coordinator, retention={"sensor.a": "365"})
-        assert _left(await coordinator.async_settings_preview(content=long)) == {
+        assert _left(await coordinator.settings_copy.async_preview(content=long)) == {
             "purge_off": ["sensor.a"]
         }
 
@@ -584,7 +584,7 @@ async def test_events_a_shorter_rule_cuts_go_with_an_undo_of_their_own(hass: Hom
     content = _file(coordinator, event_retention={"noisy_event": 1})
     ahead = time.time() + 3 * 86400
     with patch("custom_components.storage_manager.event_retention.time.time", return_value=ahead):
-        preview = await coordinator.async_settings_preview(content=content)
+        preview = await coordinator.settings_copy.async_preview(content=content)
         assert [(e["event_type"], e["rows"]) for e in preview["events"]] == [("noisy_event", 4)]
         assert preview["safety"] is not None
         # its own chain stops: the rule is not set, the rest is loaded, and it is said
@@ -610,14 +610,16 @@ async def test_limits_for_statistics_wait_for_their_own_yes(hass: HomeAssistant)
     data = coordinator.store.data
     data.stats_keep_months, data.stats_limits_applied = 12, [12, None]
     data.stats_forever = ["sensor.a"]
-    assert coordinator.statistics_retention()["active"]
-    same = await coordinator.async_settings_preview(content=_file(coordinator))
+    assert coordinator.statistics_age.status()["active"]
+    same = await coordinator.settings_copy.async_preview(content=_file(coordinator))
     assert same["statistics_wait"] is False
     content = _file(coordinator, statistics_forever=[])
-    assert (await coordinator.async_settings_preview(content=content))["statistics_wait"] is True
+    assert (await coordinator.settings_copy.async_preview(content=content))[
+        "statistics_wait"
+    ] is True
     await _load(coordinator, content=content)
     assert data.stats_forever == []
-    assert not coordinator.statistics_retention()["active"]
+    assert not coordinator.statistics_age.status()["active"]
 
 
 async def test_switching_statistics_on_again_clears_nothing_later(hass: HomeAssistant) -> None:
@@ -658,37 +660,37 @@ async def test_backups_the_loaded_options_delete_are_named(hass: HomeAssistant) 
     ):
         coordinator.store.data.small_backups = {"on": True, "keep": 12}
         content["settings"]["small_backups"] = {"on": True, "keep": 6}
-        preview = await coordinator.async_settings_preview(content=content)
+        preview = await coordinator.settings_copy.async_preview(content=content)
         assert preview["backups"]["count"] == 3
         assert preview["backups"]["only_here"] == 1
         assert preview["backups"]["bytes"] == 300
         assert preview["small"] == {"keep": 6}
         # small backups switched off are thinned out like the others
         content["settings"]["small_backups"] = {"on": False}
-        preview = await coordinator.async_settings_preview(content=content)
+        preview = await coordinator.settings_copy.async_preview(content=content)
         assert "small 21" in preview["backups"]["names"]
         assert preview["small"] is None
         # what goes now anyway is not the load's doing
-        same = await coordinator.async_settings_preview(content=_file(coordinator))
+        same = await coordinator.settings_copy.async_preview(content=_file(coordinator))
         assert same["backups"] is None
         # rotation off
         content["settings"]["options"] = {"backup_rotation": False}
-        assert (await coordinator.async_settings_preview(content=content))["backups"] is None
+        assert (await coordinator.settings_copy.async_preview(content=content))["backups"] is None
     with patch.object(
         coordinator, "cached_value", lambda key: None if key == "backups" else real(key)
     ):
         content = _file(coordinator, options=fewer)
-        preview = await coordinator.async_settings_preview(content=content)
+        preview = await coordinator.settings_copy.async_preview(content=content)
         # not read yet: said, not left out
         assert preview["backups"]["count"] is None
-        same = await coordinator.async_settings_preview(content=_file(coordinator))
+        same = await coordinator.settings_copy.async_preview(content=_file(coordinator))
         assert same["backups"] is None
 
 
 async def test_nightly_run_switched_on_is_named(hass: HomeAssistant) -> None:
     coordinator = (await setup_entry(hass, {"nightly_run": False})).runtime_data
     content = _file(coordinator, options={"nightly_run": True})
-    assert (await coordinator.async_settings_preview(content=content))["nightly_on"] is True
+    assert (await coordinator.settings_copy.async_preview(content=content))["nightly_on"] is True
 
 
 async def test_small_backups_are_set_or_wait_for_their_own_yes(hass: HomeAssistant) -> None:
@@ -703,7 +705,7 @@ async def test_small_backups_are_set_or_wait_for_their_own_yes(hass: HomeAssista
         patch.object(coordinator, "async_refresh", AsyncMock()),
     ):
         with patch.object(small, "async_needs_yes", AsyncMock(return_value=True)):
-            preview = await coordinator.async_settings_preview(content=content)
+            preview = await coordinator.settings_copy.async_preview(content=content)
             assert _left(preview) == {"small_counted": ["small_backups"]}
         await _load(coordinator, content=content)
         assert {k: small.settings[k] for k in wanted} == wanted
@@ -724,7 +726,7 @@ async def test_another_hour_for_the_analysis_reloads_at_the_end(hass: HomeAssist
     await hass.async_block_till_done(wait_background_tasks=True)
     assert entry.runtime_data is not coordinator
     assert entry.runtime_data.store.data.kind_rules == {"noise": "3"}
-    states = entry.runtime_data.settings_states()["states"]
+    states = entry.runtime_data.settings_copy.states()["states"]
     assert [_keys(s) for s in states] == [{"kind_rules": 1, "options": 1}]
 
 
@@ -739,14 +741,14 @@ async def test_a_rule_that_stops_recording_reaches_the_package_file(hass: HomeAs
     assert plug in package.read_text()
     assert await _rows(hass, plug) == 0
     assert result["undo"]
-    assert coordinator.tier_of(plug) == TIER_DEFAULT
+    assert coordinator.rules.tier_of(plug) == TIER_DEFAULT
 
 
 async def test_over_the_websocket(hass: HomeAssistant, hass_ws_client) -> None:
     coordinator = (await setup_entry(hass)).runtime_data
     await _record(hass, "sensor.a")
     client = await hass_ws_client(hass)
-    coordinator.set_tier("sensor.a", "7")
+    coordinator.tiers.set_tier("sensor.a", "7")
     answer = await _ws(client, {"type": f"{DOMAIN}/settings_states"})
     state = answer["result"]["states"][0]["id"]
     answer = await _ws(client, {"type": f"{DOMAIN}/settings_preview", "state_id": state})

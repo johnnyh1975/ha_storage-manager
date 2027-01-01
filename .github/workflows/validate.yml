@@ -437,6 +437,8 @@ jobs:
         run: ruff format --check .
       - name: Check that no function gets too many branches
         run: python3 scripts/check_complexity.py
+      - name: Check that the services depend on each other in one direction
+        run: python3 scripts/check_direction.py
 
   typing:
     name: Typing (mypy --strict)

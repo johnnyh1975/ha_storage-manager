@@ -30,7 +30,7 @@ class StorageButtonDescription(ButtonEntityDescription):
 BUTTONS: tuple[StorageButtonDescription, ...] = (
     StorageButtonDescription(
         key="safe_cleanup",
-        press_fn=lambda c: c.async_clean(c.safe_targets()),
+        press_fn=lambda c: c.cleanup.async_clean(c.safety.safe_targets()),
     ),
     StorageButtonDescription(
         key="analyze_database",
@@ -40,7 +40,7 @@ BUTTONS: tuple[StorageButtonDescription, ...] = (
     StorageButtonDescription(
         key="repack_database",
         entity_category=EntityCategory.CONFIG,
-        press_fn=lambda c: c.async_clean(["repack"]),
+        press_fn=lambda c: c.cleanup.async_clean(["repack"]),
     ),
 )
 

@@ -245,15 +245,15 @@ async def test_off_and_on_at_once_is_nothing(hass: HomeAssistant, c) -> None:
     pick = c.influx.pick
     with patch.object(hass.config_entries, "async_reload", AsyncMock()) as reload:
         with patch.object(influx_pick, "SETTLE", 0.05):
-            await c.async_influx_switch(["sensor.a"], on=False)
-            await c.async_influx_switch(["sensor.a"], on=True)
+            await c.influx.async_switch(["sensor.a"], on=False)
+            await c.influx.async_switch(["sensor.a"], on=True)
             assert pick.pending
             await hass.async_block_till_done(wait_background_tasks=True)
         assert not pick.pending and reload.await_count == 0 and not _file(hass).exists()
         history = len(c.store.data.history)
         with patch.object(influx_pick, "SETTLE", 0.05):
-            await c.async_influx_switch(["sensor.a"], on=False)
-            await c.async_influx_switch(["sensor.b"], on=False)
+            await c.influx.async_switch(["sensor.a"], on=False)
+            await c.influx.async_switch(["sensor.b"], on=False)
             await hass.async_block_till_done(wait_background_tasks=True)
         assert reload.await_count == 1
         assert _lines(hass) == {"exclude": {"entities": ["sensor.a", "sensor.b"]}}
@@ -262,7 +262,7 @@ async def test_off_and_on_at_once_is_nothing(hass: HomeAssistant, c) -> None:
 
 async def _off_and_on(hass: HomeAssistant, c, away: float) -> None:
     """Switched off, a value meanwhile, and on again ``away`` seconds later."""
-    await c.async_influx_switch(["sensor.a"], on=False)
+    await c.influx.async_switch(["sensor.a"], on=False)
     await c.influx.pick.async_apply()
     data = c.store.data.influx
     assert set(data["off_at"]) == {"sensor.a"}
@@ -272,22 +272,22 @@ async def _off_and_on(hass: HomeAssistant, c, away: float) -> None:
     await hass.async_block_till_done()
     await get_instance(hass).async_block_till_done()
     data["off_at"]["sensor.a"] -= away
-    await c.async_influx_switch(["sensor.a"], on=True)
+    await c.influx.async_switch(["sensor.a"], on=True)
     await c.influx.pick.async_apply()
     assert data["off_at"] == {}
 
 
 async def test_off_for_a_moment_is_made_up_for(hass: HomeAssistant, server: FakeInflux, c) -> None:
     """Within the hour what was recorded meanwhile is sent, and only of that entity."""
-    await c.async_influx_watch()
+    await c.influx.async_watch()
     await _off_and_on(hass, c, 600)
     data = c.store.data.influx
     assert data["refill"]["entities"] == ["sensor.a"]
     server.lines.clear()
-    await c.async_influx_watch()
+    await c.influx.async_watch()
     assert data["refill"]
     with patch.object(influx_watch.time, "time", return_value=time.time() + 120):
-        await c.async_influx_watch()
+        await c.influx.async_watch()
     assert data["refill"] is None
     sent = [text for _precision, text in server.lines]
     assert sum("entity_id=a " in text and "value=7" in text for text in sent) == 1
@@ -305,18 +305,18 @@ async def test_off_for_long_stays_a_gap(hass: HomeAssistant, server: FakeInflux,
 
 async def test_made_up_for_later(hass: HomeAssistant, server: FakeInflux, c) -> None:
     """InfluxDB is away again meanwhile, or Home Assistant makes its points differently."""
-    await c.async_influx_watch()
+    await c.influx.async_watch()
     await _off_and_on(hass, c, 600)
     data = c.store.data.influx
     server.broken["/write"] = (503, "")
     with patch.object(influx_watch.time, "time", return_value=time.time() + 120):
-        await c.async_influx_watch()
+        await c.influx.async_watch()
         assert data["refill"]
         with patch.object(c.influx.watch, "sender", return_value=(None, False)):
-            await c.async_influx_watch()
+            await c.influx.async_watch()
         assert data["refill"]
         with patch.object(c.influx.watch, "sender", return_value=(None, True)):
-            await c.async_influx_watch()
+            await c.influx.async_watch()
     assert data["refill"] is None and data["filled"] is None
 
 
@@ -324,16 +324,16 @@ async def test_refused_is_taken_back(hass: HomeAssistant, c) -> None:
     """Home Assistant does not take it, or a file of someone else is there."""
     pick = c.influx.pick
     data = c.store.data.influx
-    await c.async_influx_switch(["sensor.a"], on=False)
+    await c.influx.async_switch(["sensor.a"], on=False)
     with patch.object(pick, "_follow", AsyncMock(side_effect=[InfluxError("filter"), False])):
         await pick.async_apply()
-    found = await c.async_influx_entities()
+    found = await c.influx.pick.async_list()
     assert (found["error"], data["left_out"]) == ("filter", [])
-    await c.async_influx_switch(["sensor.a"], on=False)
-    assert (await c.async_influx_entities())["error"] is None
+    await c.influx.async_switch(["sensor.a"], on=False)
+    assert (await c.influx.pick.async_list())["error"] is None
     _file(hass).write_text("# mine\n")
     await pick.async_apply()
-    assert (await c.async_influx_entities())["error"] == "lines"
+    assert (await c.influx.pick.async_list())["error"] == "lines"
     assert data["left_out"] == [] and _file(hass).read_text() == "# mine\n"
 
 
@@ -345,19 +345,19 @@ async def test_where_nothing_can_be_switched(hass: HomeAssistant, c) -> None:
         ("  include: [\n", "unreadable"),
     ):
         _yaml(hass, lines)
-        found = await c.async_influx_entities()
+        found = await c.influx.pick.async_list()
         assert found["state"] == state
         assert [r["id"] for r in found["rows"] if r["sent"]] == (
             ["sensor.a"] if state == "by_hand" else []
         )
         with pytest.raises(InfluxError, match="influx_lines"):
-            await c.async_influx_switch(["sensor.b"], on=True)
+            await c.influx.async_switch(["sensor.b"], on=True)
     _yaml(hass, "")
     entry = hass.config_entries.async_entries("influxdb")[0]
     await hass.config_entries.async_remove(entry.entry_id)
-    assert (await c.async_influx_entities())["state"] == "not_connected"
+    assert (await c.influx.pick.async_list())["state"] == "not_connected"
     with pytest.raises(InfluxError, match="influx_not_connected"):
-        await c.async_influx_along([], [])
+        await c.influx.pick.async_along([], [])
 
 
 async def test_areas_labels_and_new_devices(hass: HomeAssistant, c) -> None:
@@ -380,7 +380,7 @@ async def test_areas_labels_and_new_devices(hass: HomeAssistant, c) -> None:
     registry.async_update_entity(lamp, labels={label})
     hass.states.async_set(door, "on")
     hass.states.async_set(lamp, "on")
-    found = await c.async_influx_along([kitchen], [label])
+    found = await c.influx.pick.async_along([kitchen], [label])
     row = _row(found, door)
     assert (row["sent"], row["why"], row["by"]) == (True, "area", "Kitchen")
     assert (row["device"], row["device_id"]) == ("Washer", device.id)
@@ -394,7 +394,7 @@ async def test_areas_labels_and_new_devices(hass: HomeAssistant, c) -> None:
         "areas": ["Kitchen"],
         "labels": ["Keep"],
     }
-    await c.async_influx_switch([door], on=False)
+    await c.influx.async_switch([door], on=False)
     await c.influx.pick.async_apply()
     assert _lines(hass)["include"] == {"entities": [lamp]}
     # renamed: the switch follows
@@ -407,7 +407,7 @@ async def test_without_a_filter_in_yaml(hass: HomeAssistant, c) -> None:
     """Everything goes, or what was chosen: the same switches."""
     _yaml(hass, "")
     data = c.store.data.influx
-    found = await c.async_influx_switch(["sensor.a", GLOB], on=False)
+    found = await c.influx.async_switch(["sensor.a", GLOB], on=False)
     assert found["auto"]["kind"] == "all" and _row(found, "sensor.b")["why"] == "all"
     assert found["sent"] == found["total"] - 1
     assert found["patterns"] == [
@@ -415,19 +415,19 @@ async def test_without_a_filter_in_yaml(hass: HomeAssistant, c) -> None:
     ]
     # one of a pattern that is left out
     hass.states.async_set("sensor.job_3", "1")
-    found = await c.async_influx_switch(["sensor.job_3"], on=True)
+    found = await c.influx.async_switch(["sensor.job_3"], on=True)
     assert _row(found, "sensor.job_3")["why"] == "on" and data["added"] == ["sensor.job_3"]
-    await c.async_influx_switch(["sensor.a", "sensor.job_3", GLOB], on=True)
-    await c.async_influx_switch(["sensor.job_3"], on=False)
-    await c.async_influx_switch(["sensor.job_3"], on=True)
+    await c.influx.async_switch(["sensor.a", "sensor.job_3", GLOB], on=True)
+    await c.influx.async_switch(["sensor.job_3"], on=False)
+    await c.influx.async_switch(["sensor.job_3"], on=True)
     assert (data["left_out"], data["added"]) == ([], [])
 
     # with a choice the switch changes it, and the copy covers what is chosen now
-    await c.async_influx_choose("chosen", ["sensor.a"], [], [], dry_run=False)
+    await c.influx.async_choose("chosen", ["sensor.a"], [], [], dry_run=False)
     data["checked_at"] = 5.0
-    found = await c.async_influx_switch(["sensor.b"], on=True)
+    found = await c.influx.async_switch(["sensor.b"], on=True)
     assert found["auto"]["kind"] == "some" and _row(found, "light.off")["why"] == "not_chosen"
-    await c.async_influx_switch(["sensor.a"], on=False)
+    await c.influx.async_switch(["sensor.a"], on=False)
     await c.influx.pick.async_apply()
     assert (data["entities"], data["left_out"], data["checked_at"]) == (["sensor.b"], [], None)
     assert _lines(hass) == {"include": {"entities": ["sensor.b"]}}
@@ -442,7 +442,7 @@ async def test_suggestions(hass: HomeAssistant, c) -> None:
         }
     }
     hass.states.async_set("sensor.a_uptime", "5")
-    found = await c.async_influx_entities()
+    found = await c.influx.pick.async_list()
     row = _row(found, "sensor.a_uptime")
     assert found["analysed"] and row["hint"] == "noise" and 0 < row["share"] < 1
     assert "hint" not in _row(found, "light.named")
@@ -460,22 +460,22 @@ async def test_suggestions(hass: HomeAssistant, c) -> None:
             }
         ],
     ):
-        found = await c.async_influx_entities()
+        found = await c.influx.pick.async_list()
     assert found["patterns"] == [
         {"id": GLOB, "example": "sensor.job_5", "count": 6, "share": 0.5, "sent": True}
     ]
     _yaml(hass, "  exclude:\n    domains: [sun]\n")
-    assert (await c.async_influx_entities())["auto"]["kind"] == "rest"
+    assert (await c.influx.pick.async_list())["auto"]["kind"] == "rest"
 
 
 async def test_the_hour_waits_for_a_switch(hass: HomeAssistant, c) -> None:
     """The hourly look does not apply half of what is being switched."""
-    await c.async_influx_switch(["sensor.a"], on=False)
+    await c.influx.async_switch(["sensor.a"], on=False)
     with patch.object(c.influx, "async_follow_choice", AsyncMock()) as follow:
-        await c.async_influx_tick(influx_watch.dt_util.now())
+        await c.influx.async_tick(influx_watch.dt_util.now())
         assert follow.await_count == 0
     # another setting applies it first
-    await c.async_influx_sparse(True)
+    await c.influx.async_sparse(True)
     assert not c.influx.pick.pending
     assert _lines(hass)["exclude"] == {"entities": ["sensor.a"]}
 

@@ -214,8 +214,8 @@ async def test_what_influxdb_shows_is_what_the_panel_tests_replay(
         patch.object(archive, "_async_loses", return_value={POWER: {"days": 1, "bytes": 5}}),
         patch.object(archive, "_fits", return_value=(3, "dashboard")),
     ):
-        listed = await c.async_influx_archive(3)
-    sent = await c.async_influx_entities()
+        listed = await c.influx.archive.async_list(3)
+    sent = await c.influx.pick.async_list()
     found = {
         "influx_archive": _fields({**listed, "rows": list(listed["rows"].values())}),
         "influx_archive_shorten": sorted(preview),

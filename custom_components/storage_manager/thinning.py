@@ -122,7 +122,7 @@ class BackupThinning:
         """
         if not self.due():
             return 0
-        result = await self._c.async_clean(["backups"], automatic=True)
+        result = await self._c.cleanup.async_clean(["backups"], automatic=True)
         if errors is not None:
             errors.extend(f"backups: {e}" for e in result.get("errors") or [])
             if blocked := result.get("blocked"):

@@ -116,7 +116,7 @@ async def test_from_influx(
     sums = [row[1] for row in await _hours(hass, METER)]
     # 20 by the display between the last hour of the copy and the first of now
     assert sums == [h / 2 for h in range(OLD)] + [69.5 + h / 2 for h in range(5)]
-    await c.async_undo(brought["undo"]["id"])
+    await c.undo.async_undo(brought["undo"]["id"])
     assert (await _hours(hass, METER), await _hours(hass, TEMP)) == before
     assert server.data == was and not server.writes
     _nothing_left(hass)

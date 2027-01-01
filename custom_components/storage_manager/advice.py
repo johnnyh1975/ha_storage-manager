@@ -591,7 +591,7 @@ class Advice:
         if not applied:
             return []
         data.auto_applied = sorted({*data.auto_applied, *applied})
-        await self._c.async_apply_recorder_changes(
+        await self._c.retention.async_apply_recorder_changes(
             retention=retention,
             excluded=excluded,
             purge_now=False,

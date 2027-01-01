@@ -59,7 +59,7 @@ async def test_adopts_existing_package_file(hass: HomeAssistant) -> None:
     data = entry.runtime_data.store.data
     assert data.excluded == ["sensor.old"]
     assert data.excluded_written == ["sensor.old"]
-    assert entry.runtime_data.recorder_status()["restart_required"] is False
+    assert entry.runtime_data.recorder_settings.status()["restart_required"] is False
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -443,7 +443,7 @@ async def test_settings_filters_and_orphans(hass: HomeAssistant, hass_ws_client)
     assert block["exclude"]["event_types"] == ["call_service"]
     assert package.exists()
 
-    status = coordinator.recorder_status()
+    status = coordinator.recorder_settings.status()
     assert status["exclusion_orphans"]["domains"] == ["vacuum"]
     assert status["exclusion_orphans"]["entity_globs"] == ["sensor.*_rssi", "sensor.gone_*"]
     removed = (await _ws(client, {"type": f"{DOMAIN}/remove_exclusion_orphans"}))["result"]
@@ -455,16 +455,16 @@ async def test_settings_filters_and_orphans(hass: HomeAssistant, hass_ws_client)
     bad = await _ws(client, {"type": f"{DOMAIN}/settings", "settings": {"commit_interval": 99}})
     assert bad["success"] is False
     with pytest.raises(HomeAssistantError):
-        await coordinator.async_apply_settings(filters={"bogus": ["x"]})
+        await coordinator.recorder_settings.async_apply(filters={"bogus": ["x"]})
 
 
 @pytest.mark.usefixtures("prepared_hass")
 async def test_settings_without_packages(hass: HomeAssistant) -> None:
     """Without packages the change is kept and reported as missing."""
     entry = await setup_entry(hass)
-    result = await entry.runtime_data.async_apply_settings(settings={"auto_purge": False})
+    result = await entry.runtime_data.recorder_settings.async_apply(settings={"auto_purge": False})
     assert result["packages_missing"] is True
-    assert entry.runtime_data.recorder_status()["unwritten"] == ["auto_purge=False"]
+    assert entry.runtime_data.recorder_settings.status()["unwritten"] == ["auto_purge=False"]
 
 
 @pytest.mark.usefixtures("prepared_hass")

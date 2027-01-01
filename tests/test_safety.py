@@ -479,7 +479,7 @@ async def test_clean_runs_chain_and_logs(hass: HomeAssistant) -> None:
         patch.object(database_mod, "async_clear_statistics", AsyncMock()) as clear,
         patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
     ):
-        result = await coordinator.async_clean(["orphans", "statistics"])
+        result = await coordinator.cleanup.async_clean(["orphans", "statistics"])
     assert result["blocked"] is None
     assert result["backup"]["name"] == "Storage Manager test"
     assert run.await_args.kwargs["backup"] is True
@@ -497,7 +497,9 @@ async def test_clean_runs_chain_and_logs(hass: HomeAssistant) -> None:
         patch.object(safety_mod, "async_run", run),
         patch.object(database_mod, "async_clear_statistics", AsyncMock()),
     ):
-        await coordinator.async_clean(["statistics"], statistic_ids=["a:b"], skip_backup=True)
+        await coordinator.cleanup.async_clean(
+            ["statistics"], statistic_ids=["a:b"], skip_backup=True
+        )
     assert run.await_args.kwargs["backup"] is False
 
 
@@ -513,7 +515,7 @@ async def test_clean_blocked_keeps_safe_part(hass: HomeAssistant) -> None:
         ),
         patch.object(database_mod, "async_purge", AsyncMock()) as purge,
     ):
-        result = await coordinator.async_clean(["files", "purge"])
+        result = await coordinator.cleanup.async_clean(["files", "purge"])
     assert result["blocked"] == {"reason": "no_space", "detail": "9"}
     assert "files" in result["results"]
     purge.assert_not_awaited()
@@ -525,7 +527,7 @@ async def test_clean_blocked_keeps_safe_part(hass: HomeAssistant) -> None:
         patch.object(database_mod, "async_purge", AsyncMock()),
         patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
     ):
-        await coordinator.async_clean(["purge"])
+        await coordinator.cleanup.async_clean(["purge"])
     assert run.await_args.kwargs["backup"] is False
 
 
@@ -557,9 +559,9 @@ async def test_ws_integrity_and_safety_preview(
     await coordinator._lock.acquire()
     try:
         with pytest.raises(HomeAssistantError, match="Another cleanup"):
-            await coordinator.async_check_integrity()
+            await coordinator.safety.async_check_integrity()
         with pytest.raises(HomeAssistantError, match="Another cleanup"):
-            await coordinator.async_apply_recorder_changes(retention={"sensor.a": "1"})
+            await coordinator.retention.async_apply_recorder_changes(retention={"sensor.a": "1"})
     finally:
         coordinator._lock.release()
 
@@ -579,7 +581,7 @@ async def test_fallback_backup_checks_space(hass: HomeAssistant) -> None:
         patch.object(safety, "async_create_backup", AsyncMock()) as create,
         patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge,
     ):
-        result = await coordinator.async_clean(["orphans"])
+        result = await coordinator.cleanup.async_clean(["orphans"])
     assert result["blocked"]["reason"] == "no_space"
     create.assert_not_awaited()
     purge.assert_not_awaited()
@@ -675,10 +677,10 @@ async def test_coordinator_passes_the_server_flag(hass: HomeAssistant) -> None:
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     with patch.object(database, "on_server", return_value=True):
-        plan = await coordinator.async_safety_plan(delete_bytes=10**9, backup_needed=False)
+        plan = await coordinator.safety.async_safety_plan(delete_bytes=10**9, backup_needed=False)
         assert plan["space"]["server"] is True and plan["space"]["work"] == 0
         with patch.object(safety, "async_integrity", AsyncMock(return_value={"result": "ok"})):
-            result = await coordinator.async_safety(
+            result = await coordinator.safety.async_safety(
                 skip_backup=True, delete_bytes=10**9, backup_needed=False
             )
         assert result["steps"][0]["server"] is True
@@ -735,7 +737,7 @@ async def test_a_backup_without_the_database_stops_the_deletion(hass: HomeAssist
             safety, "async_plan", AsyncMock(return_value={"backup": {"action": "create"}})
         ),
     ):
-        plan = await coordinator.async_safety_plan(delete_bytes=10, undo=False)
+        plan = await coordinator.safety.async_safety_plan(delete_bytes=10, undo=False)
     assert plan["backup"] == {"action": "without_database"}
 
 
