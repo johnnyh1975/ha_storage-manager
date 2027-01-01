@@ -3,7 +3,7 @@
 pytest-homeassistant-custom-component==0.13.375
 # its bluetooth fixture patches habluetooth.util.recover_adapter, which
 # habluetooth 10 (21 Dec 2026) removed: every test errors with it
-habluetooth<10
+habluetooth<11
 # frontend package required by the frontend/panel_custom dependencies of the integration
 home-assistant-frontend==20261125.6
 # what Home Assistant's InfluxDB integration needs (tests/test_influx*.py use its dialog)
