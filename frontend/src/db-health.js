@@ -18,22 +18,21 @@ export const DbHealth = (Base) =>
       const t = this.t;
       const h = this._health?.database;
       if (!h) return nothing;
-      const copy = this._rescueHint();
       return this._section(
         "health",
         {
           title: t("health_database"),
           badge: html`<span class="tag ${h.status === "ok" ? "ok" : h.status === "error" ? "bad" : "warn"}">${t(`status_${h.status}`)}</span>`,
           fold: true,
-          open: h.status !== "ok" || copy !== nothing,
+          open: h.status !== "ok",
           // folded with one warning, it opens again when another check needs a look
           state: this._healthNotes().map((c) => `${c.key}=${c.status}`).sort().join(","),
         },
-        () => this._dbHealthBody(h.checks, copy)
+        () => this._dbHealthBody(h.checks)
       );
     }
 
-    _dbHealthBody(checks, copy) {
+    _dbHealthBody(checks) {
       const t = this.t;
       const by = (a, b) => (STATUS_ORDER[a.status] ?? 3) - (STATUS_ORDER[b.status] ?? 3);
       const look = this._healthNotes();
@@ -57,7 +56,6 @@ export const DbHealth = (Base) =>
         </div>
         ${[...look, ...infos].map((c) => this._dbHealthPart(c, growth))}
         ${this._gapPart(checks.find((c) => c.key === "statistics")?.values?.gaps)}
-        ${copy}
         ${rest.length
           ? html`<button class="linklike small checks-more" aria-expanded=${open ? "true" : "false"}
                 @click=${() => (this._okOpen = open ? null : "database")}>
@@ -147,6 +145,7 @@ export const DbHealth = (Base) =>
           start: dateTime(span.start, this.lang),
           end: sameDay ? clock(span.end, this.lang) : dateTime(span.end, this.lang),
         })} ${t("hs_gap_nothing")}</p>
+        ${this._rescueButton()}
         <details class="copy-more"><summary class="linklike small">${t("hs_gap_how")}</summary><p class="muted small">${t("hs_gap_why")}</p></details>`);
     }
 

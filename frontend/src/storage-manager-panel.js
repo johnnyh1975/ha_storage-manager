@@ -60,7 +60,7 @@ const READS = new Set([
   "entities", "entity_detail", "folder_browse", "folder_roots", "health", "include_plan",
   "orphans", "overview", "preview", "raw_rows", "retention_whatif", "statistics_age_plan",
   "switched_off", "undo_preview", "unused_statistics", "writers", "write_heatmap",
-  "influx_status", "influx_probe", "influx_archive", "grafana_status", "grafana_probe", "statistic_successors", "rescue_copies", "rescue_preview", "history", "gui_recorder_preview", "db_storage_preview",
+  "influx_status", "influx_probe", "influx_archive", "grafana_status", "grafana_probe", "statistic_successors", "rescue_sources", "rescue_preview", "rescue_status", "history", "gui_recorder_preview", "db_storage_preview",
   "settings_states", "settings_export", "settings_preview",
 ]);
 const RETRY_DELAYS = [1000, 2000, 3000, 5000, 5000, 5000];
@@ -119,6 +119,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     _influx: { state: true },
     _influxList: { state: true },
     _grafana: { state: true },
+    _sources: { state: true },
     _grafanaAt: { state: true },
     _grafanaCopy: { state: true },
     _grafanaLoading: { state: true },
@@ -666,6 +667,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
           : t("undo_rescued_done", { n: number(res.removed, this.lang) }));
       }
       await this._loadOverview();
+      if (this._sources) await this._loadSources();
       if (this._unused) await this._loadUnused();
       if (this._dead) await this._loadDead();
     } catch (err) {
@@ -709,6 +711,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     if (tab === "database" || tab === "backups" || !this._health) this._loadHealth();
     if (tab === "database") {
       this._loadHeat();
+      this._loadSources();
       this._loadInflux(true);
       this._loadGrafana();
     }

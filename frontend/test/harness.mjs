@@ -837,16 +837,33 @@ window.hass = {
       if (type === "grafana_remove") g.ready = null;
       return structuredClone({ ...g, ...(type === "grafana_remove" ? { left: false } : {}) });
     }
-    if (type === "rescue_copies") {
-      return { copies: window.__copies || [
-        { name: "home-assistant_v2.db.corrupt.2026-10-01", size: 3e9, damaged_at: 1790823600 },
-        { name: "home-assistant_v2.db.corrupt.2026-03-02", size: 1e9, damaged_at: 1772420400 },
-      ] };
+    if (type === "rescue_sources") {
+      const day = 86400;
+      return { begins: 1790823600 + 7200, free: 5e10, sources: [
+        { kind: "corrupt", name: "home-assistant_v2.db.corrupt.2026-10-01", size: 3e9, at: 1790823600, until: 1790823600 - 3600, short: 0, need: 7.5e8 },
+        { kind: "file", name: "before-the-move.db", size: 1e9, at: 1790823600 - 19 * day, until: 1790823600 - 19 * day, short: 19, need: 2.5e8 },
+      ], ...window.__sources };
+    }
+    if (type === "rescue_status") return { reading: "x", read: null, share: 0.62 };
+    if (type === "rescue_stop") {
+      window.__rescueStopped = true;
+      window.__rescueDone?.();
+      return { reading: null, read: null, share: null };
     }
     if (type === "rescue_preview") {
       if (window.__rescueWait) await window.__rescueWait;
-      return { id: "0123456789abcdef", name: msg.name, statistics: 61, hours: 512345, meters: 12, energy: 4, first: 1704067200, last: 1790820000,
-        items: ["energy_meter", ...Array.from({ length: 60 }, (_, i) => "meter_" + i)].map((x) => ({ statistic_id: "sensor." + x, rows: 8400, first: 1704067200, last: 1790820000 })),
+      if (window.__rescueStopped) {
+        window.__rescueStopped = false;
+        throw { code: "storage_manager_error", message: "rescue_stopped" };
+      }
+      if (window.__rescueFails) throw { code: "storage_manager_error", message: window.__rescueFails };
+      const last = msg.name.endsWith(".db") ? 1790823600 - 19 * 86400 : 1790823600;
+      return { id: "0123456789abcdef", name: msg.name, statistics: 61, hours: 512345, meters: 12, energy: 4, first: 1704067200, last,
+        items: ["energy_meter", ...Array.from({ length: 60 }, (_, i) => "meter_" + i)].map((x, i) => ({
+          statistic_id: "sensor." + x, rows: 8400, first: 1704067200, last, meter: i < 12, energy: i < 4, converted: i < 2 })),
+        timeline: [{ kind: "back", start: 1704067200, end: last }, ...(last < 1790823600 ? [{ kind: "gap", start: last, end: 1790823600 }] : []),
+          { kind: "now", start: 1790823600, end: 1798790400 }],
+        missing_days: last < 1790823600 ? 19 : 0,
         left: { missing: { count: 3, names: ["sensor.old_plug", "sensor.old_lamp", "sensor.old_fan"] }, old: { count: 1, names: ["sensor.meter_1"] } },
         converted: 2, lost: 57, bad: 2, open_end: true, whole: false, need: 7e8, free: 5e10, ...window.__rescue };
     }
