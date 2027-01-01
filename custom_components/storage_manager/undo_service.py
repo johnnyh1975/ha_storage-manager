@@ -411,7 +411,8 @@ class UndoService:
         rescued = spec.get("rescued")
         if rescued is not None:
             # only those it got to and has not taken back
-            wrote = {*(details.get("written") or {}), str(details.get("open"))}
+            wrote = undo.rescued_statistics(details.get("written") or {})
+            wrote.add(str(details.get("open")))
             names = {str(i["statistic_id"]) for i in rescued if str(i["metadata_id"]) in wrote}
         elif spec:
             names = {*(spec.get("statistics") or []), *(spec.get("old_statistics") or [])}
@@ -444,7 +445,7 @@ class UndoService:
             self._c.hass,
             lambda s: {str(i) for (i,) in s.execute(text("SELECT id FROM statistics_meta"))},
         )
-        return bool(there & set(written))
+        return bool(there & undo.rescued_statistics(written))
 
     async def _async_stuck(self, undo_id: str) -> bool:
         """Whether a change can never be undone: its file is damaged, or the move cannot go back."""
@@ -598,7 +599,8 @@ class UndoService:
         if spec.pop("rescued", None) is not None:
             # hours that were added go again; the list itself is long
             info["rescued"] = {
-                "statistics": len(details.get("written") or {}) + (details.get("open") is not None),
+                "statistics": len(undo.rescued_statistics(details.get("written") or {}))
+                + (details.get("open") is not None),
                 "copy": details.get("copy"),
                 "hours": details.get("hours"),
             }

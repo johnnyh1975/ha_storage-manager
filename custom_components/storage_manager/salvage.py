@@ -194,6 +194,8 @@ class Found(TypedDict):
     bad: int
     # nobody knows how many are missing at the end
     open_end: bool
+    # ids of statistics with hours older than what was wanted of them
+    older: list[int]
 
 
 class Hour(TypedDict):
@@ -405,6 +407,7 @@ class _Collector:
         self.now = time.time()
         self.bad = 0
         self.seen = 0
+        self.older: set[int] = set()
         self.batch: list[tuple[Any, ...]] = []
         self.insert = f"INSERT OR IGNORE INTO hours VALUES ({', '.join('?' * (len(KEPT) + 2))})"
 
@@ -444,6 +447,7 @@ class _Collector:
             "lost": max(ids - found, 0),
             "bad": self.bad,
             "open_end": open_end,
+            "older": sorted(self.older),
         }
 
     def from_pages(self, columns: list[str], gaps: Gaps, jumps: Gaps) -> tuple[int, int]:
@@ -483,6 +487,8 @@ class _Collector:
         kept = _checked(row, known[2], self.now)
         if kept is None:
             self.bad += 1
+        elif kept[0] < known[0]:
+            self.older.add(row["metadata_id"])
         elif known[0] <= kept[0] < known[1]:
             self.batch.append((row["metadata_id"], *kept))
 
@@ -505,13 +511,11 @@ def hours(work: Path, metadata_id: int) -> list[Hour]:
         return found
 
 
-def span(work: Path, metadata_id: int) -> tuple[int, float | None, float | None]:
-    """How many hours of one statistic there are, the first and the last."""
+def starts(work: Path, metadata_id: int) -> list[float]:
+    """When the hours of one statistic start, oldest first."""
     with closing(sqlite3.connect(f"{work.absolute().as_uri()}?mode=ro", uri=True)) as conn:
-        count, first, last = conn.execute(
-            "SELECT COUNT(*), MIN(start), MAX(start) FROM hours WHERE m = ?", (metadata_id,)
-        ).fetchone()
-        return int(count), first, last
+        query = "SELECT start FROM hours WHERE m = ? ORDER BY start"
+        return [float(start) for (start,) in conn.execute(query, (metadata_id,))]
 
 
 def _backed(a: Hour, b: Hour) -> bool | None:

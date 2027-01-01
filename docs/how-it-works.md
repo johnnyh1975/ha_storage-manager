@@ -161,7 +161,7 @@ The Energy dashboard is named in the preview when it still uses the old statisti
 
 The statistics check uses Home Assistant's own validation, the same as **Settings > Tools > Statistics** (**Developer tools > Statistics** before 2026.8). It lists the problems per statistic and links there to fix them.
 
-- **Hours without any statistics** in the last 30 days are rare: after a restart Home Assistant compiles missed hours itself. A gap stays when it was off longer than the history reaches back, the compile failed, or the clock jumped. Nothing can fill it, but it explains a gap or a jump in an energy graph.
+- **Hours without any statistics** in the last 30 days are rare: after a restart Home Assistant compiles missed hours itself. A gap stays when it was off longer than the history reaches back, the compile failed, or the clock jumped. Home Assistant cannot fill it later, only a damaged copy of the database that still has these hours can (**Bring statistics back**); either way it explains a gap or a jump in an energy graph.
 - **Duplicate hours** are counted only where the database lacks the unique index that prevents them.
 
 ## Is the nightly purge stuck?
