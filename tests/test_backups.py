@@ -330,9 +330,9 @@ async def test_damaged_database_keeps_every_backup(hass: HomeAssistant) -> None:
         "small": {},
         "damaged": [],
     }
-    assert any(p["action"] == "delete_local" for p in coordinator.backup_plan(listing))
+    assert any(p["action"] == "delete_local" for p in coordinator.findings.backup_plan(listing))
     coordinator.store.data.integrity = {"at": 0.0, "result": "corrupt", "details": ["page 3"]}
-    assert not any(p["action"] == "delete_local" for p in coordinator.backup_plan(listing))
+    assert not any(p["action"] == "delete_local" for p in coordinator.findings.backup_plan(listing))
     with (
         patch.object(backup_mod, "async_list", AsyncMock(return_value=listing)),
         patch.object(backup_mod, "async_apply_rotation", AsyncMock(return_value=(0, []))) as apply,
@@ -400,7 +400,7 @@ async def test_plan_holds_backups_the_recent_activity_names(hass: HomeAssistant)
     # the history rolls over (nightly runs log several entries a night): the hold stays
     for _ in range(60):
         coordinator.store.log("retention_run", 0, {"entities": 1})
-    plan = {p["backup_id"]: p for p in coordinator.backup_plan(listing)}
+    plan = {p["backup_id"]: p for p in coordinator.findings.backup_plan(listing)}
     assert plan[items[25]["backup_id"]]["reason"] == "before_change"
     assert plan[items[26]["backup_id"]]["action"] == "delete_local"
 
@@ -434,6 +434,6 @@ async def test_only_local_counts_every_copy_without_another_location(hass: HomeA
             "remote_agents": ["x"],
         },
     ]
-    with patch.object(coordinator, "backup_plan", return_value=plan):
+    with patch.object(coordinator.findings, "backup_plan", return_value=plan):
         await coordinator.async_refresh()
     assert coordinator.data["backups"]["only_local_count"] == 2

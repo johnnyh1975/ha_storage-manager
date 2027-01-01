@@ -418,7 +418,7 @@ class InfluxPick:
             # nothing of ours can stand beside the user's lines: they alone count
             plan = replace(plan, chosen=None, along={}, added=frozenset(), out=frozenset())
         facts = [
-            self._c.entity_facts(e, info)
+            self._c.findings.entity_facts(e, info)
             for e, info in ((self._c.store.data.analysis or {}).get("entities") or {}).items()
         ]
         present = set(self._c.hass.states.async_entity_ids())

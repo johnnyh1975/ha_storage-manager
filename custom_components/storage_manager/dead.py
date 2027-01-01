@@ -130,7 +130,7 @@ class DeadEntities:
             gone = bool(state.attributes.get("restored"))
             if gone and now - self._c.setup_at < GONE_GRACE:
                 continue
-            if gone and self._c.energy_left_over(entity_id):
+            if gone and self._c.findings.energy_left_over(entity_id):
                 # listed under Switched off and unused, with where Home
                 # Assistant deletes it; not twice
                 continue
@@ -171,7 +171,7 @@ class DeadEntities:
         analysis = data.analysis or {}
         entities = analysis.get("entities") or {}
         stats = analysis.get("statistics") or {}
-        usage = await self._c.async_usage(set(found)) if found else {}
+        usage = await self._c.usage.async_get(set(found)) if found else {}
         items: list[Dead] = []
         for entity_id, since in found.items():
             candidate = candidates[entity_id]

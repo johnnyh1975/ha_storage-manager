@@ -668,7 +668,7 @@ async def test_no_access_of_our_own(coordinator: StorageCoordinator, server: Fak
     # what the others read stays unknown, and is said to be
     assert await coordinator.grafana.async_readers(["sensor.a"]) == Reads(unknown=CLOSED)
     assert (await coordinator.grafana.async_reads(["sensor.a"]) or {})["unknown"] is True
-    found = await coordinator.entity_list.async_usage({"sensor.a"})
+    found = await coordinator.usage.async_get({"sensor.a"})
     assert "Grafana" in found["sensor.a"].unseen
     assert found["sensor.a"].unknown is False
     assert (await coordinator.grafana.async_remove())["left"] is True
@@ -854,7 +854,7 @@ async def test_what_other_dashboards_read(
     ]
     assert found["sensor.hall_temp"].outside == []
     # and through the entity list
-    found = await coordinator.entity_list.async_usage(set(wanted))
+    found = await coordinator.usage.async_get(set(wanted))
     assert found["sensor.power"].outside[0]["app"] == "Grafana"
 
 
@@ -874,7 +874,7 @@ async def test_dashboards_never_read_are_not_none(
         "count": 0,
         "unknown": True,
     }
-    assert (await coordinator.entity_list.async_usage({"sensor.power"}))["sensor.power"].unknown
+    assert (await coordinator.usage.async_get({"sensor.power"}))["sensor.power"].unknown
     server.broken = {}
     with patch.object(grafana, "FOUND_AGE", -1):
         assert (await g.async_readers(["sensor.power"])).unknown is None
@@ -894,7 +894,7 @@ async def test_one_dashboard_that_fails_does_not_hold_up_the_others(
     wanted = ["sensor.power", "sensor.hall_temp"]
     known = {"sensor.hall_temp": ["Heating"]}, {"sensor.power": ["Heating"]}
     assert await g.async_readers(wanted) == Reads(*known, CLOSED)
-    used = await coordinator.entity_list.async_usage({*wanted, "sensor.x"})
+    used = await coordinator.usage.async_get({*wanted, "sensor.x"})
     assert used["sensor.power"].outside and not used["sensor.x"].unknown
     server.broken = {"/api/dashboards/uid/heat": 500}
     g._read = None

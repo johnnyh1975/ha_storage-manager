@@ -301,7 +301,7 @@ async def test_repack_needs_clean_integrity(hass: HomeAssistant, tmp_path: Path)
     with patch.object(database_mod, "sqlite_path", return_value=db):
         await coordinator.async_refresh()
         assert coordinator.data["database"]["repack"]["method"] == repack.METHOD_VACUUM
-        assert coordinator.repack_possible()
+        assert coordinator.findings.repack_possible()
         preview = await coordinator.async_preview(["repack"])
         assert preview["repack"]["plan"]["method"] == repack.METHOD_VACUUM
         assert "safety" not in preview
@@ -339,7 +339,7 @@ async def test_repack_needs_clean_integrity(hass: HomeAssistant, tmp_path: Path)
     # other engines fall back to Home Assistant's own repack
     coordinator.store.data.integrity = None
     with (
-        patch.object(coordinator.safety, "repack_possible", return_value=True),
+        patch.object(coordinator.findings, "repack_possible", return_value=True),
         patch.object(database_mod, "async_repack", AsyncMock()) as ha_repack,
         patch.object(database_mod, "async_wait_idle", AsyncMock(return_value=True)),
     ):

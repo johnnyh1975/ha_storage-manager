@@ -302,7 +302,7 @@ async def test_with_other_targets_undo_still_works(hass: HomeAssistant) -> None:
     await _record(hass)
     await _insert_loose(hass, 4)
     await coordinator.async_run_analysis()
-    assert "sensor.old" in coordinator.orphans()["entities"]
+    assert "sensor.old" in coordinator.findings.orphans()["entities"]
     plan = await coordinator.async_preview(["orphans", "unused_attributes"])
     assert plan["safety"]["backup"]["action"] == "undo"
     q_old = (

@@ -410,7 +410,7 @@ async def test_entity_rows_facet_fields(hass: HomeAssistant) -> None:
 
     # usage that fails to load leaves the flag unknown, the rows still come
     # (advice reads it first and works; the facet read fails)
-    real = coordinator.entity_list.async_usage
+    real = coordinator.usage.async_get
     calls: list[int] = []
 
     async def _usage(ids):  # noqa: ANN001, ANN202 - spy
@@ -419,7 +419,7 @@ async def test_entity_rows_facet_fields(hass: HomeAssistant) -> None:
             raise RuntimeError
         return await real(ids)
 
-    with patch.object(coordinator.entity_list, "async_usage", _usage):
+    with patch.object(coordinator.usage, "async_get", _usage):
         rows = {r["entity_id"]: r for r in (await coordinator.async_entity_rows())["rows"]}
     assert rows["sensor.facet_live"]["used"] is None
 
@@ -739,7 +739,7 @@ async def _save_dashboard(hass: HomeAssistant, entity_ids: list[str]) -> None:
 
 async def _enforced(coordinator: Any) -> dict[str, str]:
     """What the retention runs would cut now, with the usage read afresh."""
-    coordinator.entity_list._usage_at = 0  # noqa: SLF001 - no cached usage
+    coordinator.usage._at = 0  # noqa: SLF001 - no cached usage
     return await coordinator.group_rules.async_enforced()
 
 
@@ -810,7 +810,7 @@ async def test_the_runs_cut_nothing_while_the_use_is_in_doubt(
     await _save_dashboard(hass, [])
 
     async def run() -> set[str]:
-        coordinator.entity_list._usage_at = 0  # noqa: SLF001
+        coordinator.usage._at = 0  # noqa: SLF001
         purge = AsyncMock(return_value=0)
         with patch.object(database_mod, "async_purge_entities", purge):
             await coordinator.async_run_retention(include_drop=hourly, include_daily=not hourly)
@@ -846,7 +846,7 @@ async def test_new_sensors_get_no_automatic_rule_while_the_use_is_unknown(
         return {e: EntityUsage(implausible=True) for e in entity_ids}
 
     with (
-        patch.object(coordinator, "async_usage", unknown),
+        patch.object(coordinator.usage, "async_get", unknown),
         patch.object(database_mod, "async_purge_entities"),
     ):
         await coordinator.async_run_analysis()
@@ -882,7 +882,7 @@ async def test_nothing_is_cut_for_a_day_after_a_programs_folder_vanished(
 
         async def cuts() -> tuple[bool, bool, bool]:
             """Which of the three ways would act on the entity now."""
-            coordinator.entity_list._usage_at = 0  # noqa: SLF001 - no cached usage
+            coordinator.usage._at = 0  # noqa: SLF001 - no cached usage
             data.group_rules = {"integration:sm_test": "1"}
             group = later.entity_id in await coordinator.group_rules.async_enforced()
             data.group_rules = {"integration:sm_test": "excluded"}
@@ -1134,10 +1134,10 @@ async def test_the_overview_says_when_the_use_cannot_be_read(hass: HomeAssistant
     """usage_unknown is on while an entity's use is unknown (a dashboard unreadable)."""
     coordinator = (await setup_entry(hass)).runtime_data
     await hass.async_block_till_done(wait_background_tasks=True)
-    coordinator.entity_list._usage = {"sensor.a": EntityUsage()}
+    coordinator.usage._found = {"sensor.a": EntityUsage()}
     await coordinator.async_refresh()
     assert coordinator.data["usage_unknown"] is False
-    coordinator.entity_list._usage = {"sensor.a": EntityUsage(unreadable=["Overview"])}
+    coordinator.usage._found = {"sensor.a": EntityUsage(unreadable=["Overview"])}
     await coordinator.async_refresh()
     assert coordinator.data["usage_unknown"] is True
 

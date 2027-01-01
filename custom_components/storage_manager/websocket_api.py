@@ -727,16 +727,16 @@ async def _check_integrity(hass: HomeAssistant, c: StorageCoordinator, msg: Msg)
 async def _backups(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     c.invalidate("backups")
     await c.async_refresh()
-    return {"plan": c.backup_plan(), "summary": c.data["backups"]}
+    return {"plan": c.findings.backup_plan(), "summary": c.data["backups"]}
 
 
 async def _keep_backup(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     await c.async_keep_backup(msg["backup_id"], msg["keep"])
-    return {"plan": c.backup_plan(), "summary": c.data["backups"]}
+    return {"plan": c.findings.backup_plan(), "summary": c.data["backups"]}
 
 
 async def _orphans(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    return c.orphans()
+    return c.findings.orphans()
 
 
 async def _refresh(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:

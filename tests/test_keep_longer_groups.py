@@ -400,7 +400,7 @@ async def test_nothing_recommends_less_for_what_a_rule_keeps(hass: HomeAssistant
     c.store.data.analysis = {"generated_at": 1, "entities": {"sensor.other": info}}
     assert (await c.async_advice())["sensor.other"]["action"]
     c.store.data.group_rules[home["area"]] = "400"
-    c.invalidate_usage()
+    c.usage.invalidate()
     assert not (await c.async_advice())["sensor.other"]["action"]
 
 

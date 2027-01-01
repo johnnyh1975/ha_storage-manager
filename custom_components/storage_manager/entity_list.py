@@ -19,7 +19,6 @@ from homeassistant.helpers import (
     entity_registry as er,
 )
 from homeassistant.loader import async_get_loaded_integration
-from homeassistant.util import dt as dt_util
 
 from . import (
     advisor,
@@ -35,9 +34,8 @@ from .analysis_types import EntityInfo, EventInfo
 from .const import (
     RETENTION_TIERS,
     TIER_EXCLUDED,
-    USAGE_MAX_AGE,
 )
-from .emergency import EventType
+from .findings import EventType
 from .keep_longer import Status as KeepLongerStatus
 from .outside_usage import VALUE
 from .retention_rules import NamedBy, protects, rule_days, sensor_class
@@ -338,7 +336,7 @@ class EntityList:
     async def async_entity_detail(self, entity_id: str) -> Detail:
         """Detail sheet data for one entity."""
         detail = await database.async_entity_detail(self._c.hass, entity_id)
-        usage = (await self.async_usage({entity_id})).get(entity_id)
+        usage = (await self._c.usage.async_get({entity_id})).get(entity_id)
         advice = (await self._c.async_advice()).get(entity_id)
         analysis = self._c.store.data.analysis or {}
         info = (analysis.get("entities") or {}).get(entity_id, {})
@@ -373,7 +371,7 @@ class EntityList:
             extra=attributes,
             language=language or self._c.hass.config.language or "en",
         )
-        usage = (await self.async_usage({entity_id})).get(entity_id)
+        usage = (await self._c.usage.async_get({entity_id})).get(entity_id)
         switch: list[Switch] = []
         if usage is not None:
             switch += [
@@ -434,7 +432,7 @@ class EntityList:
         # an automation or a card naming them no longer works
         disabled = {e.entity_id for e in ent_reg.entities.values() if e.disabled_by is not None}
         try:
-            usage = await self.async_usage(ids | disabled)
+            usage = await self._c.usage.async_get(ids | disabled)
         except Exception:  # noqa: BLE001 - the list works without the usage facet
             _LOGGER.debug("Usage for the entity list not available", exc_info=True)
             usage = {}
@@ -541,7 +539,7 @@ class EntityList:
             "inbox": inbox,
             "inbox_saving": sum(a["saving"] for a in inbox),
             "kinds": self._c.advice.kinds,
-            "event_types": self._c.events_overview(),
+            "event_types": self._c.findings.events_overview(),
             "dismissed_count": len(data.dismissed),
             "size_history": data.db_samples,
             "changes": [h["time"] for h in data.history if changes_database(h)],
@@ -550,18 +548,6 @@ class EntityList:
             ),
         }
 
-    def usage_unknown(self) -> bool:
-        """The last read of the use could not tell everything (a dashboard unreadable, the lock)."""
-        return any(u.unknown for u in self._usage.values())
-
-    def usage_unseen(self) -> list[str]:
-        """Apps that may use entities, but whose files or settings cannot be read.
-
-        Those whose notice was hidden are left out; the detail sheet names them all.
-        """
-        hidden = self._c.store.data.hidden_unseen
-        return sorted({n for u in self._usage.values() for n in u.unseen if n not in hidden})
-
     async def async_hide_unseen(self, names: list[str]) -> Hidden:
         """Hide the notice about these apps; another app shows it again."""
         data = self._c.store.data
@@ -569,20 +555,3 @@ class EntityList:
         self._c.store.schedule_save()
         await self._c.async_refresh()
         return {"hidden": data.hidden_unseen}
-
-    async def async_usage(self, entity_ids: set[str]) -> dict[str, usage_mod.EntityUsage]:
-        """Usage of entities, cached for USAGE_MAX_AGE seconds."""
-        missing = entity_ids - set(self._usage)
-        if missing or time.time() - self._usage_at > USAGE_MAX_AGE:
-            check = self._c.store.data.usage_check
-            folders = self._c.store.data.outside_folders
-            before = (dict(check), dict(folders))
-            every = entity_ids | set(self._usage)
-            grafana = await self._c.grafana.async_readers(every)
-            self._usage = await usage_mod.async_collect(
-                self._c.hass, every, check, dt_util.utcnow().timestamp(), folders, grafana
-            )
-            self._usage_at = time.time()
-            if (check, folders) != before:
-                self._c.store.schedule_save()
-        return self._usage

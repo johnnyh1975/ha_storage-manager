@@ -484,8 +484,8 @@ async def test_hiding_the_notice(hass: HomeAssistant, hass_ws_client: Any) -> No
 
     async def seen(*names: str) -> list[str]:
         found = {"sensor.lux": usage.EntityUsage(unseen=list(names))}
-        coordinator.entity_list._usage = found  # noqa: SLF001 - as the last read left it
-        return coordinator.entity_list.usage_unseen()
+        coordinator.usage._found = found  # noqa: SLF001 - as the last read left it
+        return coordinator.usage.unseen()
 
     assert await seen("Node-RED") == ["Node-RED"]
     await client.send_json({"id": 1, "type": f"{DOMAIN}/hide_unseen", "names": ["Node-RED"]})

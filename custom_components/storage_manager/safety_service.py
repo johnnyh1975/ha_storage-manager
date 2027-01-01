@@ -90,7 +90,7 @@ class Safety:
             path=database.sqlite_path(self._c.hass),
             store=self._c.store,
             db_size=int(self._c.data["database"]["size"] or 0),
-            live_bytes=self.live_bytes(),
+            live_bytes=self._c.findings.live_bytes(),
             delete_bytes=delete_bytes,
             disk_free=int(self._c.data["disk"]["free"]),
             backup_enabled=bool(self._c.options[CONF_BACKUP_BEFORE_DELETE]),
@@ -115,7 +115,7 @@ class Safety:
                 path=database.sqlite_path(self._c.hass),
                 store=self._c.store,
                 db_size=int(self._c.data["database"]["size"] or 0),
-                live_bytes=self.live_bytes(),
+                live_bytes=self._c.findings.live_bytes(),
                 delete_bytes=delete_bytes,
                 disk_free=int(self._c.data["disk"]["free"]),
                 backup=bool(self._c.options[CONF_BACKUP_BEFORE_DELETE])
@@ -240,20 +240,3 @@ class Safety:
         if self._c.options[CONF_BACKUP_ROTATION]:
             targets.insert(0, "backups")
         return targets
-
-    def repack_possible(self) -> bool:
-        """Whether a repack fits on the disk (SQLite: measured page layout)."""
-        if not self._c.data:
-            return False
-        plan = self._c.data["database"].get("repack")
-        if plan is not None:
-            return plan["method"] is not None
-        size = float(self._c.data["database"]["size"] or 0)
-        return bool(self._c.data["disk"]["free"] > size * 1.1)
-
-    def live_bytes(self) -> int:
-        """Data in the database file (without free pages) as far as known."""
-        repack_plan = self._c.data["database"].get("repack")
-        if repack_plan is not None:
-            return int(repack_plan["live_bytes"])
-        return int(self._c.data["database"]["size"] or 0)
