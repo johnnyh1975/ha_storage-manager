@@ -290,6 +290,14 @@ class DeadEntities:
         await self._c.async_refresh()
         return {"enabled": done}
 
+    async def async_enable_watched(self, watch_id: str) -> EnableResult:
+        """Enable the entities of a watch again (the hint was right, see watch.py)."""
+        watch = self._c.watch.get(watch_id)
+        if watch is None:
+            return {"enabled": []}
+        # enabling them again ends the watch (forget)
+        return await self.async_enable(list(watch["disabled"]))
+
     async def async_summary(self) -> Amount | None:
         """Count and size of dead entities for the overview (cached)."""
         analysis = self._c.store.data.analysis

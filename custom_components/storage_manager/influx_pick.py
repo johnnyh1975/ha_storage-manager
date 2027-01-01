@@ -573,7 +573,7 @@ class InfluxPick:
             data["left_out"] = sorted(
                 {*data["left_out"], *patterns, *(e for e in single if now.sends(e))}
             )
-        self._c.renames.remember()
+        self._c.entity_refs.remember()
         self._soon()
         return await self.async_list()
 

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers import entity_registry as er
 
-from .const import long_days, tier_days
+from .const import long_days
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -37,16 +37,6 @@ class Renames:
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: data and store come from it."""
         self._c = coordinator
-        # until the start looked for renames, the notes of the last run count:
-        # an interrupted Undo puts its settings back before that
-        self._caught_up = False
-        # renames the start could not follow: the next one tries them again
-        self._failed: dict[str, str] = {}
-
-    def _shortens(self, tier: Any) -> bool:
-        """Whether a tier keeps no more than the standard: it can only cost history."""
-        days = tier_days(tier)
-        return days is not None and days <= self._c.rules.standard()
 
     async def async_follow(self, old: str, new: str) -> list[str]:
         """Move everything kept for old to new. Returns what moved."""
@@ -69,7 +59,7 @@ class Renames:
         # history with the next run, without a preview: it goes. What only stops
         # new rows stays, as after swapping a device, and the activity says so
         leftover = data.retention.get(new)
-        if leftover is not None and self._shortens(leftover):
+        if leftover is not None and self._c.entity_refs.shortens(leftover):
             del data.retention[new]
             if new in data.auto_applied:
                 data.auto_applied.remove(new)
@@ -125,7 +115,7 @@ class Renames:
                 copy["entity_ids"] = [new if item == old else item for item in ids]
                 moved.append("lean_copy")
 
-        self.remember()
+        self._c.entity_refs.remember()
         if leftover is not None or still:
             details: dict[str, Any] = {"to": new, "still": still}
             if leftover is not None:
@@ -147,44 +137,6 @@ class Renames:
         await self._c.async_request_refresh()
         return moved
 
-    def remember(self) -> None:
-        """Note the registry id of every entity with a rule on its history."""
-        if not self._caught_up:
-            return
-        data = self._c.store.data
-        registry = er.async_get(self._c.hass)
-        kept = {
-            *(e for e, tier in data.retention.items() if long_days(tier)),
-            *data.stats_forever,
-            *data.influx["entities"],
-            *data.influx["added"],
-            *data.influx["keep_own"],
-            *data.influx["left_out"],
-            *data.influx["archive"]["on"],
-            *data.influx["archive"]["held"],
-            *data.keep_watch["seen"],
-        }
-        refs = {
-            entity_id: entry.id
-            for entity_id in sorted(kept)
-            if (entry := registry.async_get(entity_id)) is not None
-        }
-        refs |= {old: ref for old, ref in self._failed.items() if old in kept}
-        if refs != data.entity_refs:
-            data.entity_refs = refs
-            self._c.store.schedule_save()
-        # an entity that is gone keeps its registry id: it can come back
-        short = {
-            entity_id: entry.id
-            if (entry := registry.async_get(entity_id)) is not None
-            else data.short_refs.get(entity_id, "")
-            for entity_id, tier in sorted(data.retention.items())
-            if self._shortens(tier)
-        }
-        if short != data.short_refs:
-            data.short_refs = short
-            self._c.store.schedule_save()
-
     def _drop_leftovers(self) -> None:
         """Shorter times whose id another entity took while this was not loaded.
 
@@ -197,7 +149,7 @@ class Renames:
         for entity_id, ref in list(data.short_refs.items()):
             entry = registry.async_get(entity_id)
             if (
-                not self._shortens(data.retention.get(entity_id))
+                not self._c.entity_refs.shortens(data.retention.get(entity_id))
                 or entry is None
                 or entry.id == ref
                 or entry.modified_at - entry.created_at < _UNCHANGED
@@ -220,7 +172,7 @@ class Renames:
         """At the start, before any run: renames made while Storage Manager was not loaded."""
         registry = er.async_get(self._c.hass)
         data = self._c.store.data
-        self._failed = {}
+        self._c.entity_refs.failed = {}
         self._drop_leftovers()  # first: a rule that moves here below stays
         for old, ref in list(data.entity_refs.items()):
             entry = registry.entities.get_entry(ref)
@@ -230,7 +182,7 @@ class Renames:
                 await self.async_follow(old, entry.entity_id)
             except Exception:  # noqa: BLE001 - logged; the others are followed all the same
                 _LOGGER.warning("The rename of %s was not followed", old, exc_info=True)
-                self._failed[old] = ref
+                self._c.entity_refs.failed[old] = ref
         for entity_id in list(data.influx["keep_own"]):
             # as in _drop_leftovers; after the renames, which may take the time along
             entry = registry.async_get(entity_id)
@@ -244,5 +196,5 @@ class Renames:
                     "rename_leftover", 0, {"to": entity_id, "still": [], "influx": days}
                 )
                 self._c.store.schedule_save()
-        self._caught_up = True
-        self.remember()
+        self._c.entity_refs.caught_up = True
+        self._c.entity_refs.remember()

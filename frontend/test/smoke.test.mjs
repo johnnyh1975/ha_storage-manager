@@ -3991,7 +3991,7 @@ describe("the activity, day by day", () => {
       const lines = (await panel.locator(".history-row").allTextContents()).map((x) => x.replace(/\s+/g, " ").trim());
       assert.equal(lines.length, 5, lines.join("|"));
       assert.match(lines[0], /^Undone, except statistics/, "it left something out");
-      assert.match(lines[1], /^Events deleted .*2 KB.*brought back ▾$/);
+      assert.match(lines[1], /^Events deleted .*2 KB.*undone ▾$/);
       assert.match(lines[2], /^Cleanup .*history of deleted entities · stopped by an error$/);
       assert.match(lines[3], /^Deleted .*files and events · Database file made smaller/);
       assert.match(lines[4], /^Database file made smaller .*backup expired$/);

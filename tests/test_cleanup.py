@@ -786,7 +786,7 @@ async def test_events_written_during_the_cleanup_stay(hass: HomeAssistant) -> No
     await coordinator.async_run_analysis()
     coordinator.store.data.filters = {"event_types": ["noisy_event"]}
 
-    protect = coordinator.undo.async_protect
+    protect = coordinator.undo_files.async_protect
 
     async def protect_then_write(*args):
         info = await protect(*args)
@@ -794,7 +794,7 @@ async def test_events_written_during_the_cleanup_stay(hass: HomeAssistant) -> No
         await _noisy(hass, 2)
         return info
 
-    with patch.object(coordinator.undo, "async_protect", protect_then_write):
+    with patch.object(coordinator.undo_files, "async_protect", protect_then_write):
         result = await coordinator.async_clean(["events"], event_types=["noisy_event"])
     assert result["blocked"] is None
     assert result["undo"]["rows"]["events"] == 4
@@ -937,7 +937,7 @@ async def test_a_cleanup_cut_short_after_disabling_logs_what_it_disabled(
         patch.object(
             coordinator, "async_safety", AsyncMock(return_value={"steps": [], "backup": None})
         ),
-        patch.object(coordinator.undo, "async_protect", AsyncMock(return_value=None)),
+        patch.object(coordinator.undo_files, "async_protect", AsyncMock(return_value=None)),
         patch.object(coordinator, "disable_entities"),
         patch.object(coordinator.store, "async_flush", flush),
         patch.object(database, "async_purge_entities", hang),
@@ -1192,18 +1192,18 @@ async def test_the_undo_preview_names_event_types_a_rule_keeps_shorter(
     preview = await coordinator.undo.async_preview(undo_id)
     assert preview["events_go_again"] == ["noisy_event"]
     # a rule the Undo itself takes back does not count
-    coordinator.undo.entry(undo_id)["details"].setdefault("revert", {})["event_retention"] = {
+    coordinator.undo_files.entry(undo_id)["details"].setdefault("revert", {})["event_retention"] = {
         "noisy_event": [None, 1]
     }
     assert (await coordinator.undo.async_preview(undo_id))["events_go_again"] == []
     # one it puts back does
-    coordinator.undo.entry(undo_id)["details"]["revert"]["event_retention"] = {
+    coordinator.undo_files.entry(undo_id)["details"]["revert"]["event_retention"] = {
         "noisy_event": [7, 1]
     }
     assert (await coordinator.undo.async_preview(undo_id))["events_go_again"] == ["noisy_event"]
     # also when the change had removed it and no rule is in force now
     coordinator.store.data.event_retention.pop("noisy_event")
-    coordinator.undo.entry(undo_id)["details"]["revert"]["event_retention"] = {
+    coordinator.undo_files.entry(undo_id)["details"]["revert"]["event_retention"] = {
         "noisy_event": [7, None]
     }
     assert (await coordinator.undo.async_preview(undo_id))["events_go_again"] == ["noisy_event"]
