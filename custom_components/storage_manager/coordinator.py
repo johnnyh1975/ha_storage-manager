@@ -1467,9 +1467,9 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
 
     # ---- statistics out of another database (rescue.py) ----------------
 
-    async def async_rescue_sources(self) -> rescue_sources.Sources:
-        """The files statistics can come back from."""
-        return await self.rescue.async_sources()
+    async def async_rescue_sources(self, *, backups: bool = False) -> rescue_sources.Sources:
+        """The files statistics can come back from, and the backups."""
+        return await self.rescue.async_sources(backups=backups)
 
     async def async_rescue_stop(self) -> rescue.Waiting:
         """End a reading the person no longer wants."""
@@ -1479,9 +1479,9 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         """Which file is being read or was read."""
         return self.rescue.status()
 
-    async def async_rescue_preview(self, name: str) -> rescue.Preview:
-        """Read a damaged copy and say what it would bring back."""
-        return await self.rescue.async_preview(name)
+    async def async_rescue_preview(self, name: str, key: str | None = None) -> rescue.Preview:
+        """Read a source and say what it would bring back."""
+        return await self.rescue.async_preview(name, key)
 
     async def async_rescue(self, scan_id: str) -> rescue.Brought:
         """Bring back the hours a preview showed."""

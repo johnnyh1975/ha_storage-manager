@@ -15,7 +15,7 @@ import shutil
 import sqlite3
 import stat
 import threading
-from typing import TypedDict
+from typing import NotRequired, TypedDict
 
 from homeassistant.util import dt as dt_util
 
@@ -38,7 +38,7 @@ DAY = 86400
 class Source(TypedDict):
     """A file statistics can come from."""
 
-    # corrupt: put aside by Home Assistant; file: any other database
+    # corrupt: put aside by Home Assistant; file: any other database; backup
     kind: str
     name: str
     size: int
@@ -48,8 +48,11 @@ class Source(TypedDict):
     until: float | None
     # days missing between its end and the first hour of now; None: unknown
     short: int | None
-    # room on the disk reading it takes for a while
+    # room on the disk reading it takes for a while; 0: not known yet
     need: int
+    # of a backup: the location it is read from, and whether it needs a key
+    place: NotRequired[str]
+    locked: NotRequired[bool]
 
 
 class Sources(TypedDict):
@@ -164,14 +167,14 @@ def ranked(found: list[Source], begins: float | None) -> list[Source]:
     for source in found:
         if begins is not None and source["until"] is not None:
             source["short"] = max(int((begins - source["until"]) // DAY), 0)
-    # one that cannot be told goes by its date, behind none that connects
-    return sorted(
-        found,
-        key=lambda s: (
-            s["short"] != 0 if s["until"] is not None else s["kind"] != "corrupt",
-            -(s["until"] if s["until"] is not None else s["at"]),
-        ),
-    )
+
+    def rank(source: Source) -> tuple[int, float]:
+        # what connects, then what ends before it, then what cannot be told, by its date
+        if source["until"] is None:
+            return (0 if source["kind"] == "corrupt" else 2), -source["at"]
+        return (1 if source["short"] else 0), -source["until"]
+
+    return sorted(found, key=rank)
 
 
 def prepare(
@@ -197,19 +200,30 @@ def prepare(
                     if shutil.disk_usage(work.parent).free < keep_free + len(chunk):
                         raise salvage.SalvageError("no_space")
                     write.write(chunk)
-        with closing(sqlite3.connect(copy)) as conn:
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     except salvage.SalvageError:
         drop(copy)
         raise
-    except sqlite3.Error:
-        # damaged as well: what the file itself holds can still be read
-        drop(copy)
-        return path
     except OSError as err:
         drop(copy)
         raise salvage.SalvageError("unreadable", str(err)) from err
+    if not settle(copy):
+        drop(copy)
+        return path
     return copy
+
+
+def settle(copy: Path) -> bool:
+    """Write the open changes beside ``copy`` into it; not when they are damaged."""
+    if log_of(copy) is None:
+        return True
+    try:
+        with closing(sqlite3.connect(copy)) as conn:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    except sqlite3.Error:
+        # what the file itself holds can still be read
+        log_target(copy).unlink(missing_ok=True)
+        return False
+    return True
 
 
 def log_target(copy: Path) -> Path:

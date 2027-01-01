@@ -844,12 +844,15 @@ window.hass = {
     }
     if (type === "rescue_sources") {
       const day = 86400;
+      // backups: a test that wants some sets window.__backups
+      const backup = (b) => ({ kind: "backup", size: 2e9, short: null, until: null, need: 0, place: "backup.local", locked: false, ...b });
       return { begins: 1790823600 + 7200, free: 5e10, sources: [
+        ...(msg.backups ? (window.__backups || []).map(backup) : []),
         { kind: "corrupt", name: "home-assistant_v2.db.corrupt.2026-10-01", size: 3e9, at: 1790823600, until: 1790823600 - 3600, short: 0, need: 7.5e8 },
         { kind: "file", name: "before-the-move.db", size: 1e9, at: 1790823600 - 19 * day, until: 1790823600 - 19 * day, short: 19, need: 2.5e8 },
       ], ...window.__sources };
     }
-    if (type === "rescue_status") return { reading: "x", read: null, share: 0.62 };
+    if (type === "rescue_status") return { reading: "x", read: null, step: "read", share: 0.62, ...window.__rescueStep };
     if (type === "rescue_stop") {
       window.__rescueStopped = true;
       window.__rescueDone?.();
@@ -861,6 +864,8 @@ window.hass = {
         window.__rescueStopped = false;
         throw { code: "storage_manager_error", message: "rescue_stopped" };
       }
+      if (window.__rescueKey && msg.key !== window.__rescueKey)
+        throw { code: "storage_manager_error", message: msg.key ? "rescue_key_wrong" : "rescue_key_needed" };
       if (window.__rescueFails) throw { code: "storage_manager_error", message: window.__rescueFails };
       const last = msg.name.endsWith(".db") ? 1790823600 - 19 * 86400 : 1790823600;
       return { id: "0123456789abcdef", name: msg.name, statistics: 61, hours: 512345, meters: 12, energy: 4, first: 1704067200, last,

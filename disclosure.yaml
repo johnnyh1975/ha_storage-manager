@@ -165,8 +165,10 @@ home_assistant_access:
       configuration folder; reads the dashboards, energy settings and YAML
       files to see where entities are used, and the files of AppDaemon,
       Node-RED, NetDaemon, pyscript, Predbat and EMHASS there and in /share;
-      reads damaged database copies when you ask for their statistics (the
-      hours wait in a file of its own until you confirm, at most an hour);
+      looks for old database files in the configuration folder, and reads
+      one, a damaged copy or the database in a backup when you ask for its
+      statistics (the hours wait in a file of its own until you confirm, at
+      most an hour);
       writes its own settings, Undo files and the recorder package file.
   - uses: other_apps_settings
     purpose: >-
@@ -208,7 +210,9 @@ home_assistant_access:
       the automatic ones. Without a key (Home Assistant's backup setup not
       finished) small backups and create_backup store nothing away from this
       device. The panel receives the key along with the backup settings when
-      it offers to set up a missing location or schedule. The key is never
+      it offers to set up a missing location or schedule. When you bring
+      statistics back from an encrypted backup, the key opens it; a key you
+      type for an older backup is used for that only. The key is never
       stored, shown, logged or sent anywhere else.
   - uses: location_history
     purpose: >-

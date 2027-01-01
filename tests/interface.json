@@ -391,10 +391,12 @@
       "request_id": "optional"
     },
     "storage_manager/rescue_preview": {
+      "key": "optional",
       "name": "required",
       "request_id": "optional"
     },
     "storage_manager/rescue_sources": {
+      "backups": "optional",
       "request_id": "optional"
     },
     "storage_manager/rescue_statistics": {

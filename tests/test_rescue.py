@@ -1081,7 +1081,12 @@ async def test_the_answer_stays(hass: HomeAssistant, copy: Path) -> None:
     with patch.object(salvage, "collect", side_effect=AssertionError("read again")):
         again = await coordinator.async_rescue_preview(DAMAGED)
     # the panel sees it also after the page was left
-    assert coordinator.rescue_status() == {"reading": None, "read": DAMAGED, "share": None}
+    assert coordinator.rescue_status() == {
+        "reading": None,
+        "read": DAMAGED,
+        "step": "read",
+        "share": None,
+    }
     assert again == {**first, "free": again["free"]}
     # hours imported in front: another gap to fill
     await _import_older(hass, start - 60 * HOUR)
@@ -1090,7 +1095,12 @@ async def test_the_answer_stays(hass: HomeAssistant, copy: Path) -> None:
     with pytest.raises(HomeAssistantError, match="rescue_expired"):
         await coordinator.async_rescue(first["id"])
     assert (await coordinator.async_rescue(changed["id"]))["done"]
-    assert coordinator.rescue_status() == {"reading": None, "read": None, "share": None}
+    assert coordinator.rescue_status() == {
+        "reading": None,
+        "read": None,
+        "step": "read",
+        "share": None,
+    }
 
 
 async def test_what_stays_in_the_copy(hass: HomeAssistant) -> None:

@@ -141,9 +141,11 @@ The Energy dashboard is named in the preview when it still uses the old statisti
 
 **Undo**: both statistics are saved first. Undo puts the old hours back under the old name, removes the added row, and takes the raise off the new sums, also those compiled since. It is refused once the successor's statistic was deleted or created anew, or a statistic of the old name exists again.
 
-## Statistics from a damaged or another database
+## Bringing old statistics back
 
-**Where from.** Any database file with long-term statistics in the configuration folder counts, except the one in use: the damaged one Home Assistant put aside (`home-assistant_v2.db.corrupt.…`), or an older one you put there, for example from before a move. The one that reaches closest to today's hours comes first. Links to files elsewhere are left out.
+**Where from.** Any database file with long-term statistics in the configuration folder counts, except the one in use: the damaged one Home Assistant put aside (`home-assistant_v2.db.corrupt.…`), or an older one you put there, for example from before a move. The one that reaches closest to today's hours comes first. Links to files elsewhere are left out. **Backups** of this installation that hold the database count too, at every location Home Assistant knows.
+
+**Out of a backup** only the database is taken, as a temporary copy that is deleted after the reading. It needs as much free space as the database; when there is too little, it stops before writing anything. An encrypted backup is opened by Home Assistant's own code: first with the key Home Assistant has, and if that does not fit, with the one you type. That key is used for the reading only and is not stored. The backup is never changed.
 
 **Reading it.** Storage Manager reads the file in small pieces and skips only the pages that are broken. In tests with simulated damage a broken page cost only the rows on it. The file is only read, never changed. When a `-wal` file lies beside it, its newest hours are in there; then a temporary copy with both is read, which needs the size of the two as free space for a while. You can stop the reading at any time.
 

@@ -5,6 +5,7 @@ import { bytes, number, dateOnly } from "./format.js";
 const LEFT = ["missing", "unit", "new", "old", "external"];
 const DAY = 86400;
 const ASK_EVERY = 2000;
+const ICONS = { corrupt: "mdi:database-alert-outline", file: "mdi:file-outline", backup: "mdi:archive-outline" };
 // in the order of the legend: what it is, and its words before and after the yes
 const PARTS = { back: ["rescue_back", "rescue_was_back"], gap: ["rescue_gone", "rescue_gone"], now: ["rescue_there", "rescue_there"] };
 
@@ -64,8 +65,15 @@ export const RescueSection = (Base) =>
     }
 
     _sourceName(name) {
-      const s = this._sources?.sources.find((x) => x.name === name);
+      const s = [...(this._choice?.sources || []), ...(this._sources?.sources || [])].find((x) => x.name === name);
+      if (name.startsWith("backup:"))
+        return s ? `${this.t("rescue_src_backup")}, ${dateOnly(s.at, this.lang)}, ${this._agentName(s.place)}` : this.t("rescue_src_backup");
       return s?.kind === "corrupt" ? `${this.t("rescue_src_corrupt")}, ${dateOnly(s.at, this.lang)}` : name;
+    }
+
+    /** Whether there is another source to fill what stays empty from. */
+    _rescueOthers() {
+      return (this._choice || this._sources)?.sources.length > 1;
     }
 
     /** What the server says with the next overview, already now. */
@@ -97,16 +105,28 @@ export const RescueSection = (Base) =>
       return known ? this._readRescue(known) : this._pickRescue();
     }
 
-    async _pickRescue() {
+    /** ``again``: the backup whose key did not fit, with what to say about it. */
+    async _pickRescue(again = {}) {
       const t = this.t;
+      // other locations for backups are asked as well: that can take a moment
+      const looking = {
+        title: t("rescue_where"),
+        body: html`<p class="rescue-line" role="status"><span class="spinner"></span><span>${t("rescue_looking")}</span></p>`,
+        info: true,
+        close: t("cancel"),
+      };
+      this._dialog = looking;
+      let choice;
       try {
-        this._sources = await this._ws("rescue_sources");
+        choice = await this._ws("rescue_sources", { backups: true });
       } catch (err) {
+        if (this._dialog === looking) this._dialog = undefined;
         this._showToast(this._errorText(err));
         return;
       }
-      const { sources, free } = this._sources;
-      if (!sources.length) {
+      if (this._dialog !== looking) return;
+      this._choice = choice;
+      if (!choice.sources.length) {
         this._dialog = {
           title: t("rescue_where"),
           body: html`${line("mdi:magnify", t("rescue_no_source"))}<p class="muted">${t("rescue_no_source_hint")}</p>`,
@@ -116,31 +136,75 @@ export const RescueSection = (Base) =>
         };
         return;
       }
-      let pick = sources[0];
+      this._dialog = this._rescueChoice(choice, again);
+    }
+
+    _rescueChoice({ sources, free }, again) {
+      const t = this.t;
       const size = (n) => bytes(n, this.lang);
-      const several = sources.length > 1;
-      const option = (s) => html`<label class="rescue-source">
-        ${several
-          ? html`<input type="radio" name="rescue-source" .checked=${s === pick} @change=${() => { pick = s; this._rescueRedraw(); }} />`
-          : html`<ha-icon icon=${s.kind === "corrupt" ? "mdi:database-alert-outline" : "mdi:file-outline"}></ha-icon>`}
-        <span><span>${t(`rescue_src_${s.kind}`)}</span>
-          <span class="muted small">${s.kind === "file" ? `${s.name}, ` : nothing}${size(s.size)}</span>
-          ${this._sourceReach(s)}</span></label>`;
-      this._dialog = {
+      const backups = sources.filter((s) => s.kind === "backup");
+      // all backups are one way, with the one that reaches furthest first
+      const ways = sources.filter((s) => s.kind !== "backup" || s === backups[0]);
+      const several = ways.length > 1;
+      let pick = sources.find((s) => s.name === again.name) || sources[0];
+      let backup = pick.kind === "backup" ? pick : backups[0];
+      let key = "";
+      const choose = (s) => {
+        pick = s;
+        this._rescueRedraw();
+      };
+      const what = (s) =>
+        s.kind === "file" ? `${s.name}, ${size(s.size)}`
+        : s.kind === "corrupt" ? size(s.size)
+        : backups.length > 1 ? t("rescue_backups", { n: number(backups.length, this.lang) })
+        : `${this._agentName(s.place)}, ${size(s.size)}`;
+      const option = (way) => {
+        const s = way.kind === "backup" ? backup : way;
+        return html`<div><label class="rescue-source">
+            ${several
+              ? html`<input type="radio" name="rescue-source" .checked=${s === pick} @change=${() => choose(s)} />`
+              : html`<ha-icon icon=${ICONS[s.kind]}></ha-icon>`}
+            <span><span>${t(`rescue_src_${s.kind}`)}</span><span class="muted small">${what(s)}</span>${this._sourceReach(s)}</span></label>
+          ${s.kind === "backup" && s === pick ? this._backupChoice(s, backups, again, (b) => choose((backup = b)), (k) => (key = k)) : nothing}</div>`;
+      };
+      const room = () => {
+        const tight = pick.need > free;
+        return line(tight ? "mdi:alert" : "mdi:harddisk",
+          pick.need ? t("rescue_room", { need: size(pick.need), free: size(free) }) : t("rescue_room_backup", { free: size(free) }),
+          tight ? "warn-text" : "");
+      };
+      const none = (kind) => html`<div class="rescue-source"><ha-icon icon=${ICONS[kind]}></ha-icon>
+        <span><span>${t(`rescue_src_${kind}`)}</span><span class="muted small">${t(`rescue_no_${kind}`)}</span></span></div>`;
+      return {
         title: t("rescue_where"),
         body: () => html`<p class="muted">${t("rescue_read_note")}</p>
           ${several
-            ? html`<fieldset class="move-pick rescue-sources"><legend class="sr-only">${t("rescue_where")}</legend>${sources.map(option)}</fieldset>`
-            : html`<div class="rescue-sources">${option(pick)}</div>`}
-          ${sources.some((s) => s.kind === "file")
-            ? nothing
-            : html`<div class="rescue-sources"><div class="rescue-source"><ha-icon icon="mdi:file-outline"></ha-icon>
-                <span><span>${t("rescue_src_file")}</span><span class="muted small">${t("rescue_no_file")}</span></span></div></div>`}
-          ${line(pick.need > free ? "mdi:alert" : "mdi:harddisk", t("rescue_room", { need: size(pick.need), free: size(free) }), pick.need > free ? "warn-text" : "")}
-          ${line("mdi:clock-outline", t("rescue_takes"))}`,
+            ? html`<fieldset class="move-pick rescue-sources"><legend class="sr-only">${t("rescue_where")}</legend>${ways.map(option)}</fieldset>`
+            : html`<div class="rescue-sources">${option(ways[0])}</div>`}
+          <div class="rescue-sources">${["backup", "file"].filter((k) => !sources.some((s) => s.kind === k)).map(none)}</div>
+          ${room()}${line("mdi:clock-outline", t("rescue_takes"))}`,
         confirm: t("rescue_read"),
-        action: () => this._readRescue(pick.name),
+        action: () => this._readRescue(pick.name, pick.kind === "backup" ? key : ""),
       };
+    }
+
+    /** Which backup, and its key once Home Assistant's own did not open it. */
+    _backupChoice(s, backups, again, choose, type) {
+      const t = this.t;
+      const wrong = again.error === "rescue_key_wrong";
+      return html`<div class="rescue-more">
+        ${backups.length > 1
+          ? html`<label class="small">${t("rescue_which")}
+              <select @change=${(e) => choose(backups[e.target.selectedIndex])}>${backups.map((b) => html`<option
+                ?selected=${b === s}>${dateOnly(b.at, this.lang)}, ${this._agentName(b.place)}, ${bytes(b.size, this.lang)}</option>`)}</select></label>`
+          : nothing}
+        ${again.error && s.name === again.name
+          ? html`<label class="small">${t("rescue_key")}
+                <input type="password" autocomplete="off" aria-describedby="rescue-key-hint" aria-invalid=${wrong ? "true" : nothing}
+                  @input=${(e) => type(e.target.value.trim())} /></label>
+              <p class="small" id="rescue-key-hint" role="status"><span class=${wrong ? "warn-text" : ""}>${t(`err_${again.error}`)}</span>
+                ${t("rescue_key_where")}</p>`
+          : s.locked ? line("mdi:lock-outline", t("rescue_locked"), "small muted") : nothing}</div>`;
     }
 
     /** How far a source reaches, and whether that is up to the hours there are now. */
@@ -156,13 +220,14 @@ export const RescueSection = (Base) =>
 
     // ------------------------------------------------------------ reading and looking
 
-    async _readRescue(name) {
+    async _readRescue(name, key = "") {
       const t = this.t;
       const host = this;
       let shown = null;
       let failed = null;
       let full = false;
-      let share = null;
+      let step = null;
+      let again = null;
       const some = () => !!shown?.hours;
       const dialog = {
         get title() {
@@ -173,7 +238,7 @@ export const RescueSection = (Base) =>
         },
         body: () => html`<div aria-live="polite">${failed
           ? html`<p class="warn-text">${failed}</p>`
-          : shown ? this._rescueBody(shown) : this._rescueWaiting(name, share)}</div>`,
+          : shown ? this._rescueBody(shown) : this._rescueWaiting(name, step)}</div>`,
         cancel: undefined,
         get confirm() {
           return full ? t("rescue_make_room") : shown && !some() ? t("rescue_other") : t("rescue_confirm");
@@ -196,15 +261,16 @@ export const RescueSection = (Base) =>
         if (this._dialog !== dialog) return;
         const now = await this._ws("rescue_status").catch(() => null);
         if (now?.share == null || shown) return;
-        share = now.share;
+        step = now;
         this._rescueRedraw();
       }, ASK_EVERY);
       let stopped = false;
       try {
-        shown = await this._ws("rescue_preview", { name });
+        shown = await this._ws("rescue_preview", { name, ...(key ? { key } : {}) });
       } catch (err) {
         stopped = err?.message === "rescue_stopped";
         full = err?.message === "rescue_no_space";
+        if (["rescue_key_needed", "rescue_key_wrong"].includes(err?.message)) again = { name, error: err.message };
         failed = this._errorText(err);
       } finally {
         clearInterval(ask);
@@ -214,6 +280,10 @@ export const RescueSection = (Base) =>
       if (stopped) {
         if (this._dialog === dialog) this._dialog = undefined;
         this._showToast(failed);
+        return;
+      }
+      if (again && this._dialog === dialog) {
+        await this._pickRescue(again);
         return;
       }
       if (this._dialog === dialog) {
@@ -237,11 +307,13 @@ export const RescueSection = (Base) =>
       }
     }
 
-    _rescueWaiting(name, share) {
+    _rescueWaiting(name, now) {
       const t = this.t;
-      const percent = share == null ? null : Math.round(share * 100);
+      const percent = now ? Math.round(now.share * 100) : null;
+      const fetched = name.startsWith("backup:") && now?.step === "read";
       return html`<p class="muted small" style="overflow-wrap:anywhere">${this._sourceName(name)}</p>
-        ${line("mdi:progress-clock", html`${t("rescue_takes")}${percent == null ? nothing : html` <b class="num" aria-hidden="true">${percent} %</b>`}`)}
+        ${fetched ? line("mdi:check", t("rescue_fetched"), "ok") : nothing}
+        ${line("mdi:progress-clock", html`${t(now ? `rescue_step_${now.step}` : "rescue_takes")}${percent == null ? nothing : html` <b class="num" aria-hidden="true">${percent} %</b>`}`)}
         <div class="progress rescue-progress" role="progressbar" aria-label=${t("rescue_reading")} aria-valuemin="0" aria-valuemax="100"
           aria-valuenow=${percent ?? nothing}><div style="width:${percent ?? 0}%"></div></div>
         <p class="muted small">${t("rescue_reading_close", { title: t("rescue_title") })}</p>`;
@@ -311,7 +383,7 @@ export const RescueSection = (Base) =>
               <p class="muted small">${t("rescue_only_hours")}</p>`
           : nothing}
         ${p.hours && p.free < p.need ? html`<p class="warn-text">${t("blocked_no_space", { need: bytes(p.need, this.lang) })}</p>` : nothing}
-        ${p.hours && this._sources?.sources.length > 1
+        ${p.hours && this._rescueOthers()
           ? html`<p><button class="linklike small" @click=${() => this._pickRescue()}>${t("rescue_other")}</button></p>`
           : nothing}`;
     }
@@ -341,7 +413,7 @@ export const RescueSection = (Base) =>
     _rescueDone(shown, res) {
       const t = this.t;
       const n = (v) => number(v, this.lang);
-      const others = this._sources?.sources.length > 1;
+      const others = this._rescueOthers();
       return {
         title: t(res.done ? "rescue_done" : "rescue_part"),
         body: html`${res.done ? this._rescueTimeline(shown, 1) : html`<p>${t("rescue_part_how")}</p>`}

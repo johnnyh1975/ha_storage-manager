@@ -305,7 +305,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     // drawn again with every render of the panel, as when it was part of it
     if (this._dialog && !changed.has("_dialog")) this.renderRoot.querySelector("sm-dialog")?.requestUpdate();
     if (changed.has("_dialog") || changed.has("_detail") || changed.has("_grafanaShown")) this._addStep();
-    this._manageFocus(changed, "_dialog", ".dialog .copy-yes input, .dialog label.typed input, .dialog .actions .btn");
+    this._manageFocus(changed, "_dialog", ".dialog .copy-yes input, .dialog label.typed input, .dialog .rescue-more input, .dialog .actions .btn");
     this._manageFocus(changed, "_detail", ".sheet .icon-btn");
     this._runFocus(changed);
     if (changed.has("_tab") || changed.has("_overview")) {

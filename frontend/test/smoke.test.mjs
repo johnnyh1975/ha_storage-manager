@@ -7312,6 +7312,105 @@ describe("2.1: full review", () => {
     }
   });
 
+  test("old statistics out of a backup: which one, its key, how far it is", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      const dialog = panel.locator(".dialog");
+      const press = (name) => dialog.getByRole("button", { name, exact: true }).click();
+      const asked = () => page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("rescue_preview")).map(({ name, key }) => ({ name, key })));
+      await page.addScriptTag({ content: AXE });
+      const axe = async (when) => assert.deepEqual(await page.evaluate(async () => {
+        const box = document.querySelector("storage-manager-panel").renderRoot.querySelector(".dialog");
+        const result = await window.axe.run(box, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
+        return result.violations.map((v) => v.id);
+      }), [], `axe: ${when}`);
+      await page.evaluate(() => {
+        const at = 1790823600 - 17 * 86400;
+        window.__backups = [
+          { name: "backup:a", at, until: at, short: 17, place: "hassio.nas", locked: true },
+          { name: "backup:b", at: at - 86400, until: at - 86400, short: 18 },
+          { name: "backup:c", at: at + 40 * 86400 },
+        ];
+        window.__rescueKey = "right";
+      });
+      assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("rescue_sources") && c.backups).length), 0, "the locations are asked only for the choice");
+      await panel.locator("#sec-rescue .rescue-open").click();
+      const way = dialog.locator("label.rescue-source", { hasText: "With the database: 3" });
+      await way.waitFor();
+      assert.equal(await dialog.locator("input[type=radio]").count(), 3, "all backups are one way");
+      assert.equal(await dialog.locator("select").count(), 1, "the first one is a backup here");
+      assert.match(await way.textContent(), /days missing after it: 17/);
+      assert.match(await dialog.textContent(), /Encrypted\. Home Assistant's own key is tried first/);
+      assert.match(await dialog.textContent(), /as the database in the backup/);
+      assert.ok((await dialog.locator("select").boundingBox()).height >= 44);
+      await axe("which backup");
+      // another one, and back
+      await dialog.locator("select").selectOption({ index: 2 });
+      await until(async () => /after today's values began/.test(await way.textContent()), true, "the one from after the loss");
+      assert.doesNotMatch(await dialog.textContent(), /Encrypted/);
+      await dialog.locator("select").selectOption({ index: 0 });
+      await press("Read");
+
+      // Home Assistant's key does not fit: now it is asked for, and the field has the focus
+      const key = dialog.locator("input[type=password]");
+      await key.waitFor();
+      assert.match(await dialog.textContent(), /needs a key Home Assistant does not have[^]*emergency kit/);
+      await until(() => key.evaluate((el) => el.getRootNode().activeElement === el), true, "the focus");
+      await key.fill("wrong");
+      await press("Read");
+      await dialog.getByText("The key does not fit").waitFor();
+      assert.equal(await key.inputValue(), "");
+      await axe("the key");
+      if (process.env.SHOTS) await dialog.screenshot({ path: `${process.env.SHOTS}/key.png` });
+      await rescueWait(page);
+      await page.evaluate(() => (window.__rescueStep = { step: "fetch", share: 0.3 }));
+      await key.fill("right");
+      await press("Read");
+      await dialog.getByText("Taking the database out of the backup").waitFor();
+      assert.doesNotMatch(await dialog.textContent(), /Database taken out/);
+      await page.evaluate(() => (window.__rescueStep = { step: "read", share: 0.1 }));
+      await dialog.getByText("Database taken out").waitFor();
+      await page.evaluate(() => window.__rescueDone());
+      await dialog.locator(".rescue-strip").waitFor();
+      assert.deepEqual(await asked(), [{ name: "backup:a", key: undefined }, { name: "backup:a", key: "wrong" }, { name: "backup:a", key: "right" }]);
+      await press("Cancel");
+      assert.match(await panel.locator("#sec-rescue").textContent(), /Read: Backup, 9\/14\/26, nas/);
+      await until(() => page.evaluate(() => JSON.stringify(document.querySelector("storage-manager-panel")._choice).includes("right")), false, "the key kept nowhere");
+
+      // only one backup and nothing else: no choice, and what else there could be
+      await rescueIs(page, { reading: null, read: null });
+      await page.evaluate(() => {
+        window.__rescueKey = window.__rescueWait = undefined;
+        const at = 1790823600 - 17 * 86400;
+        window.__sources = { sources: [{ kind: "backup", name: "backup:a", at, until: at, short: 17, place: "hassio.nas", locked: false, size: 2e9, need: 0 }] };
+      });
+      await panel.locator("#sec-rescue .rescue-open").click();
+      await dialog.getByText("None found. Put it into the config folder").waitFor();
+      assert.equal(await dialog.locator("input, select").count(), 0);
+      assert.match(await dialog.textContent(), /nas, 1\.86 GB/);
+      await press("Cancel");
+      // looking can take a while: it can be left
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const ws = host._ws.bind(host);
+        host._ws = async (type, msg) => {
+          if (type === "rescue_sources") await new Promise((done) => (window.__found = done));
+          return ws(type, msg);
+        };
+      });
+      await panel.locator("#sec-rescue .rescue-open").click();
+      await dialog.getByText("Looking for sources").waitFor();
+      await press("Cancel");
+      await page.evaluate(() => window.__found());
+      await page.evaluate(() => document.querySelector("storage-manager-panel").updateComplete);
+      assert.equal(await dialog.count(), 0, "no dialog out of nowhere");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("old statistics: its section opens after a loss, and the reading goes on without the dialog", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
