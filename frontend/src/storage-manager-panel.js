@@ -896,6 +896,12 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     this._toastTimer = setTimeout(() => (this._toast = undefined), ms);
   }
 
+  /** The way to the Undo of what was just done, for its message. */
+  _undoAction(result) {
+    const id = result.undo?.id;
+    return id ? { label: this.t("undo_button"), run: () => this._previewUndo(id) } : undefined;
+  }
+
   _navigate(path) {
     history.pushState(null, "", pagePath(path, this.hass?.config?.version));
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));

@@ -261,6 +261,15 @@ def test_join_after_a_wrong_jump_in_the_copy() -> None:
     assert 900 + shift == rows[-1]["sum"] - base
 
 
+def test_join_counts_no_more_than_the_hours_between_can_hold() -> None:
+    """Four hours at 0.5 are 2 at most: 10 more on the reading is another device."""
+    rows = [_row(h, 1000 + h / 2, h / 2) for h in range(100)]
+    first: Any = {"start_ts": 103 * HOUR, "sum": 0.0, "last_reset_ts": None, "most": 0.5}
+    last = rows[-1]["sum"]
+    assert rescue_fit.join(rows, {**first, "state": 1049.5 + 10}, False) == (0, last)
+    assert rescue_fit.join(rows, {**first, "state": 1049.5 + 2}, False) == (0, last + 2)
+
+
 def test_join_when_the_meter_stood_still_in_the_copy() -> None:
     """What the reading counted since is there when now shows that it can be."""
     rows = [_row(h, 50, 0) for h in range(10)]

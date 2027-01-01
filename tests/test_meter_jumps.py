@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 import random
 from typing import Any
 from unittest.mock import patch
 
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 import pytest
 from sqlalchemy import text
 
@@ -376,6 +378,60 @@ async def test_cost_that_cannot_be_told(
     # a cost sensor without statistics says nothing
     hass.data["energy"] = {"cost_sensors": {POWER: "sensor.none"}}
     assert meter_jumps._cost_sensors(hass)
+
+
+@pytest.mark.parametrize(
+    ("step", "back", "left"),
+    [
+        pytest.param(4000, True, 0, id="as it was left"),
+        pytest.param(9000, False, 0, id="taken back already"),
+        pytest.param(-1000, False, 1, id="changed downwards"),
+        pytest.param(14000, False, 1, id="changed upwards"),
+    ],
+)
+async def test_only_what_is_as_it_was_left_is_taken_back(
+    hass: HomeAssistant, c: Any, step: int, back: bool, left: int
+) -> None:
+    """Also for a meter that used about as much in these hours as the jump was."""
+    await _meter(hass, POWER, [0.0] * 60 * 4)
+    start = _top() - 4 * HOUR
+    later = f"start_ts >= {start + 2 * HOUR}"
+    await _sql(hass, (f"UPDATE statistics SET sum = {100 + step} WHERE {later}", {}))
+    was = await _sums(hass, POWER)
+    done: Any = {
+        "statistic_id": POWER,
+        "metadata_id": 1,
+        "unit": "kWh",
+        "hours": [],
+        "short": [],
+        "start": float(start + HOUR),
+        "later": float(start + 2 * HOUR),
+        "by": -5000.0,
+        "step": 4100.0,
+    }
+    assert await c.meter_jumps.async_revert([done], 0) == left
+    assert await _sums(hass, POWER) == ([*was[:2], *(v + 5000 for v in was[2:])] if back else was)
+
+
+async def test_price_of_a_cost_that_began_long_ago(hass: HomeAssistant, c: Any) -> None:
+    """The price comes from what was paid in the month before, not from the whole total."""
+    which = await _one(hass, c)
+    bad = _broken(_readings(), AT * 60 + 20, 1, lambda v: 0.0)
+    await _meter(hass, COST, bad, price=0.3, unit="EUR")
+    hass.data["energy"] = {"cost_sensors": {POWER: COST}}
+    wanted = (await c.async_meter_jump(**which))["cost"]
+    assert wanted["then"] < 30 < 1000 < wanted["now"]
+    await _sql(hass, ("UPDATE statistics SET sum = sum + 50000 WHERE metadata_id = 2", {}))
+    assert (await c.async_meter_jump(**which))["cost"] == pytest.approx(wanted)
+
+
+def test_the_use_of_a_day() -> None:
+    """From its first hour to its last, by the local clock."""
+    noon = dt_util.start_of_local_day(dt_util.now() - timedelta(days=3)).timestamp() + 12 * HOUR
+    first = int(noon) - 36 * HOUR
+    rows = [(float(first + h * HOUR), None, float(h * h)) for h in range(72)]
+    # the day is hours 24 to 47; what the first of them used began at the hour before
+    assert meter_jumps._of_day(rows, [r[2] for r in rows], noon) == 47**2 - 23**2
 
 
 async def test_not_readable(hass: HomeAssistant, c: Any) -> None:

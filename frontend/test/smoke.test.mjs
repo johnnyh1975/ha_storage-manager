@@ -469,12 +469,12 @@ describe("2.0: Undo and the recorder's own nightly cleanup", () => {
         document.querySelector("storage-manager-panel")._setTab("activity");
         return h.details.undo.id;
       });
-      const row = panel.locator(".history-row", { hasText: "brought back" }).first();
+      const row = panel.locator(".history-row", { hasText: "undone" }).first();
       await row.waitFor();
-      assert.equal(await row.locator("button", { hasText: "Undo" }).count(), 0, "it says that it is back");
+      assert.equal(await row.locator("button", { hasText: /^\s*Undo\s*$/ }).count(), 0, "it says that it is back");
       await row.locator(".undone").click();
       assert.equal(await row.locator("button", { hasText: "Bring back again" }).count(), 1, `Undo again for ${id}`);
-      assert.match(await row.locator(".again").textContent(), /Brought back on /);
+      assert.match(await row.locator(".again").textContent(), /Undone on /);
       // on a phone the text keeps its width
       await page.setViewportSize({ width: 360, height: 740 });
       await page.waitForTimeout(100);
@@ -486,9 +486,19 @@ describe("2.0: Undo and the recorder's own nightly cleanup", () => {
         p._history = { ...p._history, undo_available: (p._history?.undo_available || []).filter((x) => x !== undoId) };
       }, id);
       await page.waitForTimeout(100);
-      const expired = panel.locator(".history-row", { hasText: "brought back" }).first();
-      assert.equal(await expired.locator("button", { hasText: "Undo" }).count(), 0);
-      assert.match(await expired.locator(".again").textContent(), /Brought back on /);
+      const expired = panel.locator(".history-row", { hasText: "undone" }).first();
+      assert.equal(await expired.locator("button", { hasText: /^\s*Undo\s*$/ }).count(), 0);
+      assert.match(await expired.locator(".again").textContent(), /Undone on /);
+      // hours that a rescue wrote are taken out: nothing of it can come back once more
+      await page.evaluate((undoId) => {
+        const p = document.querySelector("storage-manager-panel");
+        const one = { time: new Date().toISOString(), action: "statistics_rescued", details: { undone: new Date().toISOString(), undo: { id: "9-r" } } };
+        p._history = { ...p._history, history: [one], undo_available: [undoId, "9-r"] };
+      }, id);
+      const taken = panel.locator(".history-row", { hasText: "Old statistics brought back" });
+      await taken.locator(".undone").click();
+      assert.match(await taken.locator(".again").textContent(), /^\s*Undone on [^.]*\.\s*$/);
+      assert.equal(await taken.locator(".again button").count(), 0);
       assert.deepEqual(errors, []);
     } finally {
       await close();
@@ -1756,7 +1766,8 @@ describe("statistics lead to actions (1.9)", () => {
       await tab(page, panel, "database");
       const health = panel.locator("#sec-health");
       const tiles = async () => (await health.locator(".hs-tiles .copy-tile").allTextContents()).map((x) => x.replace(/\s+/g, " ").trim());
-      assert.deepEqual(await tiles(), ["1 to look at", "5 all right"]);
+      // the gap in the statistics has a card of its own, so it counts as one
+      assert.deepEqual(await tiles(), ["1 to look at", "1 for information", "5 all right"]);
       assert.match(await health.locator(".hs-intro").textContent(), /only something to do where it says “to look at”/);
       assert.equal(await health.locator(".check.ok").count(), 0, "what is fine stays folded");
       await health.locator(".checks-more").click();
@@ -9254,6 +9265,39 @@ describe("found in the review before 2.2.0b3", () => {
       await until(async () => (await asked("meter_jump_correct")).length, 1, "the correction");
       await until(async () => /meter jumps: 4/.test(await part.textContent()), true, "one less");
       assert.match(await panel.locator(".toast").textContent(), /Meter jump corrected/);
+      // the way back is in the message, not only named there
+      await panel.locator(".toast button", { hasText: "Undo" }).click();
+      await until(async () => (await asked("undo_preview")).length, 1, "its Undo");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a meter jump counts as a finding of its own, before what is only a note", async () => {
+    const { page, panel, part, errors, close } = await jumps("en", "desktop", "&jumps=2");
+    try {
+      await part.waitFor();
+      const tiles = async () => (await panel.locator("#sec-health .hs-tiles").textContent()).replace(/\s+/g, " ");
+      const cards = () => panel.locator("#sec-health .hs-part").evaluateAll((all) => all.map((x) => x.className.replace("hs-part ", "")));
+      const set = (values) => page.evaluate((v) => {
+        const host = document.querySelector("storage-manager-panel");
+        const checks = [{ key: "statistics", status: "warning", values: { ...host._health.database.checks.find((c) => c.key === "statistics").values, ...v } },
+          { key: "growth", status: "info", values: {} }];
+        host._health = { ...host._health, database: { ...host._health.database, checks } };
+        return host.updateComplete;
+      }, values);
+      const gaps = { hours: 99, days: 30, spans: [{ start: 1790000000, end: 1790356400, hours: 99 }] };
+      const item = { statistic_id: "sensor.a", type: "units_changed" };
+      await set({ count: 1, duplicates: 0, items: [item], more: 0, gaps });
+      assert.match(await tiles(), /2 ?to look at.*2 ?/);
+      assert.deepEqual(await cards(), ["warning", "warning jumps", "info", "info gap"]);
+      await set({ count: 0, duplicates: 0, items: [], more: 0, gaps: null });
+      assert.match(await tiles(), /1 ?to look at/);
+      assert.deepEqual(await cards(), ["warning jumps", "info"]);
+      // the overview names it too
+      await tab(page, panel, "overview");
+      await until(async () => /Meter jumps/.test(await panel.locator(".dbcard").textContent()), true, "named in the overview");
       assert.deepEqual(errors, []);
     } finally {
       await close();

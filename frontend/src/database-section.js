@@ -221,7 +221,12 @@ export const DatabaseSection = (Base) =>
       const h = this._health?.database;
       // the worst first: the overview names the first one
       const rank = { error: 0, warning: 1 };
-      const checks = h?.checks || [];
+      // a meter jump is a finding of its own, with its own card, beside what Home Assistant reports
+      const checks = (h?.checks || []).flatMap((c) => {
+        const { jumps, count, duplicates } = (c.key === "statistics" && c.values) || {};
+        if (!jumps?.count) return [c];
+        return [...(count || duplicates ? [c] : []), { key: "meter_jumps", status: c.status, values: { jumps } }];
+      });
       // a stuck cleanup is the reason the database grows then: one finding, not two
       const stuck = checks.some((c) => c.key === "purge" && c.status in rank);
       return checks.filter((c) => c.status in rank && !(stuck && c.key === "growth" && c.values?.stuck)).sort((a, b) => rank[a.status] - rank[b.status]);
