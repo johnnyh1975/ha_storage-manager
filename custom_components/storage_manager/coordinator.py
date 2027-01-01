@@ -45,6 +45,7 @@ from . import (
     repack,
     rescue,
     rescue_sources,
+    rescue_successors,
     safety,
     settings_copy,
     statistic_move,
@@ -1165,6 +1166,16 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
     async def async_rescue_preview(self, name: str, key: str | None = None) -> rescue.Preview:
         """Read a source and say what it would bring back."""
         return await self.rescue.async_preview(name, key)
+
+    def rescue_successors(
+        self, scan_id: str, statistic_id: str
+    ) -> list[rescue_successors.Successor]:
+        """The entities of now that could go on for an old one of the copy."""
+        return self.rescue.successors(scan_id, statistic_id)
+
+    async def async_rescue_assign(self, scan_id: str, pairs: dict[str, str]) -> rescue.Preview:
+        """What comes back with these successors. Changes nothing."""
+        return await self.rescue.async_assign(scan_id, pairs)
 
     async def async_rescue(self, scan_id: str) -> rescue.Brought:
         """Bring back the hours a preview showed."""

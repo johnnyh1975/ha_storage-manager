@@ -166,7 +166,15 @@ class Fetch:
     def _asks(self, name: str, start: float) -> bool:
         """Whether an hour of the series from ``start`` on can be missing now."""
         here = self._wanted.get(self._owner(name, start)) or self._wanted.get(name)
-        return here is not None and here.end is not None and here.end > start
+        if here is None:
+            return ":" not in name  # its entity is gone: a successor can be chosen
+        return here.end is not None and here.end > start
+
+
+def _kind(point: dict[str, Any]) -> tuple[bool, int]:
+    """Whether an hour is of a meter, and what kind of mean it has."""
+    mean = 0 if point.get("mean") is None else 1 if point.get("mean_weight") is None else 2
+    return point.get("sum") is not None, mean
 
 
 class _File:
@@ -188,6 +196,8 @@ class _File:
         self.seen: set[str] = set()
         # statistic -> its id here and the unit its hours are in
         self._known: dict[str, tuple[int, str | None]] = {}
+        # entities that are gone, as their first hour was
+        self._gone: dict[str, Wanted] = {}
         # those with hours of another kind, or in a unit that cannot be converted
         self._other: set[str] = set()
 
@@ -205,13 +215,13 @@ class _File:
         )
 
     def add(self, points: Points) -> None:
-        """Keep the hours that fit what their statistic is now."""
+        """Keep the hours that fit what their statistic is now, and those of entities now gone."""
         assert self._conn is not None
         rows = []
         for series, hours in points.items():
             for at, point in hours.items():
                 name = self._owner(series, at)
-                here = self._wanted.get(name)
+                here = self._here(name, point)
                 if here is None or here.end is None or at >= here.end:
                     continue
                 kept = self._fitted(name, here, point)
@@ -226,20 +236,26 @@ class _File:
             rows,
         )
 
+    def _here(self, name: str, point: dict[str, Any]) -> Wanted | None:
+        """What the statistic is now, or was when its entity is gone."""
+        if name in self._wanted or ":" in name:
+            return self._wanted.get(name)
+        if name not in self._gone:
+            self._gone[name] = Wanted(point.get("unit"), *_kind(point), math.inf)
+        return self._gone[name]
+
     def _fitted(self, name: str, here: Wanted, point: dict[str, Any]) -> tuple[Any, ...] | None:
         """The id and the values of an hour; None: it is of another kind."""
-        weight = point.get("mean_weight")
-        kind = 0 if point.get("mean") is None else 1 if weight is None else 2
         unit = point.get("unit")
-        if (point.get("sum") is not None, kind) != (here.has_sum, here.mean_type):
-            self._other.add(name)
+        if _kind(point) != (here.has_sum, here.mean_type):
+            self._differs(name)
             return None
         if name not in self._known and rescue_fit.converter(unit, here.unit) is not None:
             self._known[name] = (len(self._known) + 1, unit)
         number, to = self._known.get(name, (0, None))
         convert = rescue_fit.converter(unit, to) if number else None
         if convert is None:
-            self._other.add(name)
+            self._differs(name)
             return None
         return (
             number,
@@ -249,23 +265,29 @@ class _File:
             ),
         )
 
+    def _differs(self, name: str) -> None:
+        """An hour stays out; of an entity that is gone the others still count."""
+        if name not in self._gone:
+            self._other.add(name)
+
     def finish(self) -> None:
         """Say what each statistic is, also of those nothing was taken from."""
         assert self._conn is not None
         rows: list[tuple[Any, ...]] = [
-            (number, name, unit, self._wanted[name].has_sum, self._wanted[name].mean_type)
+            (number, name, unit, here.has_sum, here.mean_type)
             for name, (number, unit) in self._known.items()
+            if (here := self._wanted.get(name) or self._gone[name])
         ]
         # a kind Home Assistant does not have fits none of now
         other: list[tuple[str, str | None, bool, int]] = [
             (name, None, False, -1) for name in sorted(self._other)
         ]
         for name in sorted({self._owner(s, 0) for s in self.seen} - set(self._known) - self._other):
-            here = self._wanted.get(name)
-            if here is None:
+            now = self._wanted.get(name)
+            if now is None:
                 other.append((name, None, False, 0))
-            elif here.end is None:
-                other.append((name, here.unit, here.has_sum, here.mean_type))
+            elif now.end is None:
+                other.append((name, now.unit, now.has_sum, now.mean_type))
         rows += [(len(self._known) + n, *line) for n, line in enumerate(other, 1)]
         self._conn.executemany("INSERT INTO statistics_meta VALUES (?, ?, ?, ?, ?)", rows)
         self._conn.commit()

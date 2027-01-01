@@ -19,8 +19,9 @@ Everything here is plain arithmetic and knows no database.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from itertools import pairwise
 import math
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from homeassistant.components.recorder.statistics import STATISTIC_UNIT_TO_UNIT_CONVERTER
 
@@ -29,6 +30,10 @@ from . import salvage
 HOUR = 3600
 # sums are floating point numbers: what is this close is the same
 SLACK = 1e-6
+# a total this many times the largest use of an hour is not the use of one hour
+UNEXPLAINED = 20
+# hours of now that show how much a meter uses
+FIRST_HOURS = 48
 VALUES = ("mean", "min", "max", "state", "sum")
 
 type Convert = Callable[[float], float]
@@ -41,6 +46,17 @@ class Edge(TypedDict):
     state: float | None
     sum: float
     last_reset_ts: float | None
+
+
+class First(TypedDict):
+    """The first hour of a meter that has a sum."""
+
+    start_ts: float
+    state: float | None
+    sum: float
+    last_reset_ts: float | None
+    # the largest use of an hour of those after it
+    most: NotRequired[float]
 
 
 def near(a: float, b: float) -> bool:
@@ -133,3 +149,88 @@ def fit_gap(
     if step * back >= 0 and abs(back) <= abs(step) + SLACK:
         return base, 0.0
     return base, back
+
+
+def most_used(sums: list[tuple[float, float]]) -> float:
+    """The largest use of an hour in ``(start, sum)``."""
+    return max(
+        (abs(b[1] - a[1]) / max((b[0] - a[0]) / HOUR, 1) for a, b in pairwise(sums)), default=0.0
+    )
+
+
+def lost_before(rows: list[salvage.Hour]) -> float:
+    """The total of hours before these that are lost: the first one cannot have used it."""
+    most = most_used([(r["start"], r["sum"]) for r in rows])
+    return rows[0]["sum"] if abs(rows[0]["sum"]) > most else 0.0
+
+
+def first_of(rows: list[salvage.Hour]) -> First:
+    """The first of these hours, as ``join`` wants it."""
+    return {
+        "start_ts": rows[0]["start"],
+        "state": rows[0]["state"],
+        "sum": rows[0]["sum"],
+        "last_reset_ts": rows[0]["last_reset_ts"],
+        "most": most_used([(r["start"], r["sum"]) for r in rows[:FIRST_HOURS]]),
+    }
+
+
+def join(
+    rows: list[salvage.Hour],
+    first: First,
+    falls: bool,
+    carried: float = 0.0,
+    *,
+    swapped: bool = False,
+) -> tuple[float, float]:
+    """How the sums of the copy and of now fit together: ``(base, shift)``.
+
+    ``base`` is taken off the hours of the copy (its first ones are lost: the
+    sum would start with a jump from 0), ``shift`` is added to all sums of
+    now. ``falls``: the meter may count backwards (state class ``total``).
+    ``carried``: the total before the first hour of now, of hours deleted by age.
+    ``swapped``: ``rows`` are of another device than ``first``. Their readings
+    have nothing to do with each other, and what was used in between is unknown.
+    """
+    most = most_used([(r["start"], r["sum"]) for r in rows])
+    base = lost_before(rows)
+    last = rows[-1]
+    hours = 1.0 if swapped else (first["start_ts"] - last["start"]) / HOUR
+    possible = most * hours
+    use = float(first["sum"]) - carried
+    if not carried and abs(use) > max(most, first.get("most", 0.0)) * max(hours, UNEXPLAINED):
+        # hours before it were deleted elsewhere: the whole total is not the
+        # use of one hour, and would stand in the graphs as a jump. A first
+        # hour that only used more than any in a short copy keeps its use. A
+        # meter with no use in the copy nor now has nothing to compare with
+        use = 0.0
+    if not swapped and (between := counted(last, first, possible, falls)) is not None:
+        use = between
+    return base, last["sum"] - base + use - float(first["sum"])
+
+
+def one_total(rows: list[salvage.Hour], falls: bool) -> list[salvage.Hour]:
+    """Hours of a meter whose sum began anew in between, with one that runs on.
+
+    The copy in InfluxDB goes on when Home Assistant starts an empty database,
+    so the sums of several databases can stand behind one another there.
+    """
+    out: list[salvage.Hour] = []
+    start, shift = 0, 0.0
+    for at, (a, b) in enumerate(pairwise(rows), 1):
+        out.append({**a, "sum": a["sum"] + shift})
+        if _began_anew(a, b, falls):
+            first = first_of(rows[at : at + FIRST_HOURS])
+            base, more = join(rows[start:at], first, falls)
+            start, shift = at, shift + base + more
+    return [*out, {**rows[-1], "sum": rows[-1]["sum"] + shift}] if rows else []
+
+
+def _began_anew(a: salvage.Hour, b: salvage.Hour, falls: bool) -> bool:
+    """Whether the sum fell although the meter did not count backwards."""
+    step = b["sum"] - a["sum"]
+    if step >= 0 or near(a["sum"], b["sum"]):
+        return False
+    if a["state"] is None or b["state"] is None or a["last_reset_ts"] != b["last_reset_ts"]:
+        return not falls
+    return not near(a["sum"] + b["state"] - a["state"], b["sum"])

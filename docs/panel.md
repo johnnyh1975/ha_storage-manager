@@ -32,6 +32,10 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 
   ![Bring old statistics back: where from, and what comes back and which days stay empty, before anything is written, light and dark (example data)](images/rescue.png)
 
+  Values of an entity that is gone, for example after a device was replaced or renamed, need a successor. The result lists them under **Old entities without a successor**; **Choose successor** shows the entities of today with a matching unit, similar names first. Nothing is chosen for you. Before anything is written you see where the old values join up, which days stay empty, and how much was used per day then and now. [What the choice does](how-it-works.md#bringing-old-statistics-back).
+
+  ![Old entities: the successor is chosen, and below it where the old values join up, the use per day then and now, and what could speak against it, light and dark (example data)](images/rescue-successor.png)
+
 - **Keep a cache you want to have**: under **Files that can be cleaned**, **Keep** takes a category out of the recommendations and out of every cleanup, also of the action, for example the text-to-speech cache, so that announcements already made still play when the cloud service is down.
 
 ## Database: what fills it?

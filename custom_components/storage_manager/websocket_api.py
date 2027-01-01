@@ -118,6 +118,9 @@ THINNING_OPTIONS_SCHEMA = {
     vol.Optional(CONF_REQUIRE_OFFSITE): bool,
 }
 
+# a preview of a rescue
+_SCAN = vol.All(str, vol.Match(r"^[0-9a-f]{16}$"))
+
 type Msg = dict[str, Any]
 # what goes back: also one of the TypedDicts
 type Answer = Mapping[str, Any]
@@ -384,6 +387,14 @@ async def _rescue_stop(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> 
 
 async def _rescue_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
     return await c.async_rescue_preview(msg["name"], msg.get("key"))
+
+
+async def _rescue_successors(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
+    return {"items": c.rescue_successors(msg["scan"], msg["statistic_id"])}
+
+
+async def _rescue_assign(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
+    return await c.async_rescue_assign(msg["scan"], msg["successors"])
 
 
 async def _rescue(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
@@ -1087,9 +1098,30 @@ def async_setup(hass: HomeAssistant) -> None:
     _register(
         hass,
         {
+            "type": f"{DOMAIN}/rescue_successors",
+            vol.Required("scan"): _SCAN,
+            vol.Required("statistic_id"): vol.All(str, vol.Length(max=255)),
+        },
+        _rescue_successors,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/rescue_assign",
+            vol.Required("scan"): _SCAN,
+            # old entity -> the one that goes on for it; those left out have none
+            vol.Required("successors"): vol.All(
+                {vol.All(str, vol.Length(max=255)): cv.entity_id}, vol.Length(max=1000)
+            ),
+        },
+        _rescue_assign,
+    )
+    _register(
+        hass,
+        {
             "type": f"{DOMAIN}/rescue_statistics",
             # the preview the person said yes to
-            vol.Required("scan"): vol.All(str, vol.Match(r"^[0-9a-f]{16}$")),
+            vol.Required("scan"): _SCAN,
         },
         _rescue,
     )

@@ -14,7 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 import pytest
 
-from custom_components.storage_manager import rescue, rescue_influx, rescue_sources
+from custom_components.storage_manager import rescue, rescue_fit, rescue_influx, rescue_sources
 from custom_components.storage_manager.const import DOMAIN
 from custom_components.storage_manager.influx_client import InfluxClient, InfluxError
 
@@ -108,9 +108,9 @@ async def test_from_influx(
     preview = await ask("rescue_preview", name=source["name"])
     assert (preview["statistics"], preview["hours"], preview["bad"]) == (2, 2 * OLD, 0)
     assert {k: v["names"] for k, v in preview["left"].items()} == {
-        "missing": ["sensor.gone"],
         "external": ["tibber:energy"],
     }
+    assert [(o["statistic_id"], o["hours"]) for o in preview["olds"]] == [("sensor.gone", 3)]
     brought = await ask("rescue_statistics", scan=preview["id"])
     assert brought["done"] and brought["hours"] == 2 * OLD
     sums = [row[1] for row in await _hours(hass, METER)]
@@ -164,7 +164,7 @@ def _rows(*rows: tuple[float, float | None]) -> list[Any]:
 )
 def test_one_total(rows: Any, falls: bool, wanted: list[float]) -> None:
     """Sums that began anew run on."""
-    assert [row["sum"] for row in rescue.one_total(_rows(*rows), falls)] == wanted
+    assert [row["sum"] for row in rescue_fit.one_total(_rows(*rows), falls)] == wanted
 
 
 async def test_renamed(hass: HomeAssistant, server: FakeInflux, c: Any) -> None:
