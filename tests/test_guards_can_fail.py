@@ -246,6 +246,8 @@ def test_complexity(
     said: str,
 ) -> None:
     """A new function above the limit, one that grew, and an entry no longer needed."""
+    # only requirements_test.txt has it: the jobs for other versions of Home Assistant do not
+    pytest.importorskip("ruff")
     guard = _load("check_complexity")
     (tmp_path / "a.py").write_text(_branches("f", ways))
     monkeypatch.setattr(guard, "COMPONENT", tmp_path)
