@@ -7,6 +7,7 @@ Several checks follow ideas from HA Housekeeper (MIT licence).
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 import logging
 from statistics import median
@@ -563,6 +564,100 @@ def _parse(value: str | None) -> datetime | None:
     return dt_util.parse_datetime(value) if value else None
 
 
+@dataclass(frozen=True, kw_only=True)
+class _Backups:
+    """What the checks of the backup setup look at, read once from ``info``."""
+
+    info: BackupInfo
+    now: datetime
+    # the backups that hold Home Assistant's configuration, newest first, and
+    # those of them that hold the database
+    items: list[tuple[datetime, BackupFacts]]
+    with_db: list[tuple[datetime, BackupFacts]]
+    # there are backups of single add-ons
+    partial: bool
+    # the database is on a server: no backup holds it
+    elsewhere: bool
+    recurrence: str
+    unscheduled: bool
+    # a newest backup older than this is too old
+    limit: timedelta
+    # who makes the backups when Home Assistant's schedule is off: a tool that
+    # reports it, or somebody who makes them in a rhythm (newest of these)
+    tool: external_backups.Tool | None
+    tool_last: datetime | None
+    regular: datetime | None
+    by_auto: bool
+    auto: external_backups.AutoBackup | None
+    # those with a copy away from this device
+    offsite: list[tuple[datetime, BackupFacts]]
+
+    @property
+    def unseen(self) -> bool:
+        """The tool deletes its copy here after the upload.
+
+        Home Assistant lists nothing from that time, so what is in it cannot be seen.
+        """
+        last = self.tool_last
+        return (
+            last is not None
+            and self.now - last <= BACKUP_MAX_AGE_CUSTOM
+            and not any(abs(when - last) < TOOL_SAME_BACKUP for when, _ in self.items)
+            and (not self.with_db or self.now - self.with_db[0][0] > self.limit)
+        )
+
+
+def _look_at(
+    info: BackupInfo,
+    now: datetime,
+    external: list[external_backups.Tool] | None,
+    auto: external_backups.AutoBackup | None,
+) -> _Backups:
+    recurrence = info["recurrence"]
+    unscheduled = recurrence == "never"
+    # only what holds Home Assistant's configuration brings it back: a backup
+    # of single add-ons proves nothing here, wherever it is
+    whole = [b for b in info["backups"] if b.get("homeassistant_included", True)]
+    items = [(when, b) for b in whole if (when := _parse(b["date"])) is not None]
+    items.sort(key=lambda item: item[0], reverse=True)
+    # a database elsewhere is in no backup: the newest of all counts then, and
+    # "database_included" says what is missing
+    elsewhere = info.get("database_possible") is False
+    with_db = [(w, b) for w, b in items if elsewhere or b["database_included"]]
+    limit = BACKUP_MAX_AGE_DAILY if recurrence == "daily" else BACKUP_MAX_AGE_CUSTOM
+    regular = None
+    if unscheduled:
+        others = [w for w, b in with_db if not b["automatic"] and b.get("routine", True)]
+        usual = external_backups.rhythm(others)
+        if usual is not None:
+            limit = min(max(external_backups.due_after(usual), BACKUP_MAX_AGE_DAILY), limit)
+            regular = others[0] if now - others[0] <= limit else None
+    auto_last = _parse(auto["last"]) if auto else None
+    tool = external[0] if unscheduled and external else None
+    local_ids = set(info["local_ids"])
+    return _Backups(
+        info=info,
+        now=now,
+        items=items,
+        with_db=with_db,
+        partial=len(whole) < len(info["backups"]),
+        elsewhere=elsewhere,
+        recurrence=recurrence,
+        unscheduled=unscheduled,
+        limit=limit,
+        tool=tool,
+        tool_last=_parse(tool["last"]) if tool else None,
+        regular=regular,
+        by_auto=(
+            regular is not None
+            and auto_last is not None
+            and abs(auto_last - regular) < TOOL_SAME_BACKUP
+        ),
+        auto=auto,
+        offsite=[(w, b) for w, b in items if set(b["agents"]) - local_ids],
+    )
+
+
 def backup_checks(
     info: BackupInfo | None,
     *,
@@ -586,112 +681,96 @@ def backup_checks(
     """
     if info is None:
         return [_check("backup_integration", UNKNOWN)]
-    checks: list[Check] = []
-    recurrence = info["recurrence"]
-    unscheduled = recurrence == "never"
+    seen = _look_at(info, now, external, auto)
+    checks = [
+        _schedule_check(seen),
+        _newest_check(seen),
+        _attempt_check(seen),
+        _parts_of(seen, installed),
+        _offsite_check(seen, external or []),
+        _size_check(seen),
+        _encryption_check(seen),
+        _database_check(seen),
+        _apps_check(seen, installed),
+        _space_check(seen, disk_free),
+        _agents_check(seen),
+        _cleaners_check(auto) if rotation else None,
+        *_small_checks(small, now),
+        *_attested_checks(attestations, now),
+    ]
+    return [check for check in checks if check is not None]
 
-    # only what holds Home Assistant's configuration brings it back: a backup
-    # of single add-ons proves nothing here, wherever it is
-    items = []
-    partial = False
-    for backup in info["backups"]:
-        if not backup.get("homeassistant_included", True):
-            partial = True
-            continue
-        when = _parse(backup["date"])
-        if when is not None:
-            items.append((when, backup))
-    items.sort(key=lambda item: item[0], reverse=True)
-    # a database elsewhere is in no backup: the newest of all counts then, and
-    # "database_included" says what is missing
-    elsewhere = info.get("database_possible") is False
-    with_db = [(w, b) for w, b in items if elsewhere or b["database_included"]]
 
-    limit = BACKUP_MAX_AGE_DAILY if recurrence == "daily" else BACKUP_MAX_AGE_CUSTOM
-    # who makes the backups when Home Assistant's schedule is off
-    tool = external[0] if unscheduled and external else None
-    tool_last = _parse(tool["last"]) if tool else None
-    regular = False
-    by_auto = False
-    if unscheduled:
-        others = [w for w, b in with_db if not b["automatic"] and b.get("routine", True)]
-        usual = external_backups.rhythm(others)
-        if usual is not None:
-            limit = min(max(external_backups.due_after(usual), BACKUP_MAX_AGE_DAILY), limit)
-            regular = now - others[0] <= limit
-            auto_last = _parse(auto["last"]) if auto else None
-            by_auto = (
-                regular and auto_last is not None and abs(auto_last - others[0]) < TOOL_SAME_BACKUP
-            )
-    if not unscheduled:
-        checks.append(_check("schedule", OK, recurrence=recurrence))
-    elif tool is not None:
-        stopped = tool_last is None or now - tool_last > BACKUP_MAX_AGE_CUSTOM
-        checks.append(
-            _check(
-                "schedule",
-                WARNING if stopped else OK,
-                recurrence=recurrence,
-                tool=tool["tool"],
-                date=tool["last"],
-            )
+def _schedule_check(seen: _Backups) -> Check:
+    """Somebody makes backups: Home Assistant, a tool, or a person in a rhythm."""
+    recurrence, tool = seen.recurrence, seen.tool
+    if not seen.unscheduled:
+        return _check("schedule", OK, recurrence=recurrence)
+    if tool is not None:
+        last = seen.tool_last
+        stopped = last is None or seen.now - last > BACKUP_MAX_AGE_CUSTOM
+        return _check(
+            "schedule",
+            WARNING if stopped else OK,
+            recurrence=recurrence,
+            tool=tool["tool"],
+            date=tool["last"],
         )
-    elif regular:
-        found: Values = {
-            "recurrence": recurrence,
-            "regular": True,
-            "date": others[0].isoformat(),
-        }
-        if by_auto:
-            found["tool"] = external_backups.AUTO_BACKUP
-        checks.append(_check("schedule", OK, **found))
-    else:
-        checks.append(_check("schedule", WARNING, recurrence=recurrence))
+    if seen.regular is None:
+        return _check("schedule", WARNING, recurrence=recurrence)
+    found: Values = {
+        "recurrence": recurrence,
+        "regular": True,
+        "date": seen.regular.isoformat(),
+    }
+    if seen.by_auto:
+        found["tool"] = external_backups.AUTO_BACKUP
+    return _check("schedule", OK, **found)
 
-    # the tool deletes its copy here after the upload: Home Assistant lists
-    # nothing from that time, so what is in it cannot be seen
-    unseen = (
-        tool is not None
-        and tool_last is not None
-        and now - tool_last <= BACKUP_MAX_AGE_CUSTOM
-        and not any(abs(when - tool_last) < TOOL_SAME_BACKUP for when, _ in items)
-        and (not with_db or now - with_db[0][0] > limit)
-    )
-    if unseen and tool is not None:
-        checks.append(_check("newest", INFO, date=tool["last"], tool=tool["tool"]))
-    elif not with_db:
-        found = {}
-        if elsewhere:
-            found["elsewhere"] = True
-        if partial and not items:
+
+def _newest_check(seen: _Backups) -> Check:
+    """The age of the newest backup that brings everything back."""
+    if seen.unseen and seen.tool is not None:
+        return _check("newest", INFO, date=seen.tool["last"], tool=seen.tool["tool"])
+    found: Values = {}
+    if seen.elsewhere:
+        found["elsewhere"] = True
+    if not seen.with_db:
+        if seen.partial and not seen.items:
             found["partial"] = True
-        checks.append(_check("newest", ERROR, **found))
-    else:
-        age = now - with_db[0][0]
-        found = {"date": with_db[0][1]["date"], "hours": int(age.total_seconds() // 3600)}
-        if elsewhere:
-            found["elsewhere"] = True
-        checks.append(_check("newest", WARNING if age > limit else OK, **found))
+        return _check("newest", ERROR, **found)
+    when, backup = seen.with_db[0]
+    age = seen.now - when
+    found["date"] = backup["date"]
+    found["hours"] = int(age.total_seconds() // 3600)
+    return _check("newest", WARNING if age > seen.limit else OK, **found)
 
+
+def _attempt_failed(seen: _Backups) -> bool:
+    """The last backup of Home Assistant's schedule did not get done."""
+    info, now = seen.info, seen.now
     attempted = _parse(info["last_attempted"])
     completed = _parse(info["last_completed"])
-    # a backup that is running now is not a failed attempt
-    failed = (
-        attempted is not None
-        and (completed is None or attempted - completed > ATTEMPT_GRACE)
-        and not (info.get("creating") and now - attempted < CREATING_MAX)
-    )
-    if failed and unscheduled and attempted is not None:
-        # the schedule was turned off since, and another tool took over
-        later = with_db[0][0] if with_db else tool_last
-        failed = later is None or later <= attempted
-    auto_failed = _parse(auto["failed"]) if auto else None
-    if auto is not None and auto_failed is not None and now - auto_failed > BACKUP_MAX_AGE_CUSTOM:
-        # not used any more: the age of the backups says the rest
-        auto_failed = None
-    if not failed and auto is not None and auto_failed is not None:
-        checks.append(
-            _check(
+    if attempted is None or (completed is not None and attempted - completed <= ATTEMPT_GRACE):
+        return False
+    if info.get("creating") and now - attempted < CREATING_MAX:
+        return False  # a backup that is running now is not a failed attempt
+    if not seen.unscheduled:
+        return True
+    # the schedule was turned off since, and another tool took over
+    later = seen.with_db[0][0] if seen.with_db else seen.tool_last
+    return later is None or later <= attempted
+
+
+def _attempt_check(seen: _Backups) -> Check:
+    """How the last attempt ended, whoever made it."""
+    info, auto, tool = seen.info, seen.auto, seen.tool
+    failed = _attempt_failed(seen)
+    if not failed and auto is not None:
+        when = _parse(auto["failed"])
+        # an older one is not used any more: the age of the backups says the rest
+        if when is not None and seen.now - when <= BACKUP_MAX_AGE_CUSTOM:
+            return _check(
                 "last_attempt",
                 WARNING,
                 tool=external_backups.AUTO_BACKUP,
@@ -699,172 +778,181 @@ def backup_checks(
                 date=auto["failed"],
                 error=auto["error"],
             )
+        if seen.by_auto and tool is None:
+            return _check("last_attempt", OK, tool=external_backups.AUTO_BACKUP, date=auto["last"])
+    if not failed and tool is not None:
+        return _check(
+            "last_attempt",
+            WARNING if tool["problem"] else OK,
+            tool=tool["tool"],
+            date=tool["last"],
         )
-    elif by_auto and auto is not None and tool is None and not failed:
-        checks.append(
-            _check("last_attempt", OK, tool=external_backups.AUTO_BACKUP, date=auto["last"])
-        )
-    elif tool is not None and not failed:
-        checks.append(
-            _check(
-                "last_attempt",
-                WARNING if tool["problem"] else OK,
-                tool=tool["tool"],
-                date=tool["last"],
-            )
-        )
-    else:
-        checks.append(
-            _check(
-                "last_attempt",
-                ERROR if failed else (OK if attempted else UNKNOWN),
-                attempted=info["last_attempted"],
-                completed=info["last_completed"],
-            )
-        )
+    return _check(
+        "last_attempt",
+        ERROR if failed else (OK if _parse(info["last_attempted"]) else UNKNOWN),
+        attempted=info["last_attempted"],
+        completed=info["last_completed"],
+    )
 
-    # a tool made a newer one that Home Assistant does not list: what is listed
-    # is no longer the state of the backups
-    passed = tool_last is not None and not any(w > tool_last - TOOL_SAME_BACKUP for w, _ in items)
-    if not passed:
-        parts = _parts_check(items, info.get("holds") or [], unscheduled, installed)
-        if parts is not None:
-            checks.append(parts)
 
-    local_ids = set(info["local_ids"])
-    offsite = [(w, b) for w, b in items if set(b["agents"]) - local_ids]
+def _parts_of(seen: _Backups, installed: list[str] | None) -> Check | None:
+    """Apps and folders that could not be saved, when the newest backup can be seen."""
+    last = seen.tool_last
+    if last is not None and not any(w > last - TOOL_SAME_BACKUP for w, _ in seen.items):
+        # a tool made a newer one that Home Assistant does not list: what is
+        # listed is no longer the state of the backups
+        return None
+    return _parts_check(seen.items, seen.info.get("holds") or [], seen.unscheduled, installed)
+
+
+def _offsite_check(seen: _Backups, external: list[external_backups.Tool]) -> Check:
+    """A copy away from this device, and how old it is at each place."""
+    now, offsite = seen.now, seen.offsite
     # copies elsewhere: those Home Assistant knows, and those a tool reports
     # (also next to Home Assistant's own schedule)
     copies: list[tuple[datetime, str | None]] = [(offsite[0][0], None)] if offsite else []
-    for report in external or []:
+    for report in external:
         if (uploaded := _parse(report["offsite"])) is not None:
             copies.append((uploaded, report["tool"]))
     if not copies:
-        checks.append(_check("offsite", WARNING))
-    else:
-        when, by = max(copies, key=lambda c: c[0])
-        days = int((now - when).total_seconds() // DAY)
-        old = _outdated(when, now)
-        places = _places(info, offsite, now)
-        # a fresh copy at one place hides an outdated one at another
-        stale = [] if old else [p["agent"] for p in places if p["old"]]
-        places += [
-            {"tool": tool_name, "date": uploaded.isoformat()}
-            for uploaded, tool_name in copies
-            if tool_name
-        ]
-        found = {"date": when.isoformat(), "days": days}
-        if by:
-            found["tool"] = by
-        if stale:
-            found["stale"] = stale
-        if len(places) > 1:
-            found["places"] = places
-        checks.append(_check("offsite", WARNING if old or stale else OK, **found))
+        return _check("offsite", WARNING)
+    when, by = max(copies, key=lambda c: c[0])
+    old = _outdated(when, now)
+    places = _places(seen.info, offsite, now)
+    # a fresh copy at one place hides an outdated one at another
+    stale = [] if old else [p["agent"] for p in places if p["old"]]
+    places += [
+        {"tool": tool_name, "date": uploaded.isoformat()}
+        for uploaded, tool_name in copies
+        if tool_name
+    ]
+    found: Values = {"date": when.isoformat(), "days": int((now - when).total_seconds() // DAY)}
+    if by:
+        found["tool"] = by
+    if stale:
+        found["stale"] = stale
+    if len(places) > 1:
+        found["places"] = places
+    return _check("offsite", WARNING if old or stale else OK, **found)
 
+
+def _size_check(seen: _Backups) -> Check:
+    """The newest backup is about as large as those before."""
+    items = seen.items
     sizes = [b["size"] for _, b in items[1 : SIZE_HISTORY + 1] if b["size"]]
-    if items and items[0][1]["size"] and len(sizes) >= 3:
-        typical = median(sizes)
-        ratio = items[0][1]["size"] / typical
-        odd = ratio < SIZE_LOW or ratio > SIZE_HIGH
-        checks.append(
-            _check(
-                "size",
-                WARNING if odd else OK,
-                bytes=items[0][1]["size"],
-                typical=int(typical),
-                ratio=round(ratio, 2),
-            )
-        )
-    else:
-        checks.append(_check("size", UNKNOWN))
+    if not items or not items[0][1]["size"] or len(sizes) < 3:
+        return _check("size", UNKNOWN)
+    typical = median(sizes)
+    ratio = items[0][1]["size"] / typical
+    return _check(
+        "size",
+        WARNING if ratio < SIZE_LOW or ratio > SIZE_HIGH else OK,
+        bytes=items[0][1]["size"],
+        typical=int(typical),
+        ratio=round(ratio, 2),
+    )
 
-    if unscheduled:
-        # the settings of a schedule that is off say nothing: look at the
-        # newest copy elsewhere instead
-        copy = offsite[0][1]["agents"] if offsite else {}
-        remote_agents = [a for a in copy if a not in local_ids]
-        unprotected = sorted(a for a in remote_agents if not copy[a])
-    else:
-        remote_agents = [a for a in info["agent_ids"] if a not in local_ids]
-        unprotected = sorted(a for a in remote_agents if not info["protected"].get(a, True))
-    if not remote_agents:
-        checks.append(_check("encryption", UNKNOWN, agents=[], unscheduled=unscheduled))
-    else:
-        checks.append(_check("encryption", WARNING if unprotected else OK, agents=unprotected))
 
-    if elsewhere:
-        checks.append(_check("database_included", WARNING, elsewhere=True))
-    elif unscheduled:
+def _encryption_check(seen: _Backups) -> Check:
+    """Copies away from this device are encrypted."""
+    info = seen.info
+    # the settings of a schedule that is off say nothing: look at the newest
+    # copy elsewhere instead
+    copy = seen.offsite[0][1]["agents"] if seen.offsite else {}
+    agents = copy if seen.unscheduled else info["agent_ids"]
+    remote = [a for a in agents if a not in set(info["local_ids"])]
+    if not remote:
+        return _check("encryption", UNKNOWN, agents=[], unscheduled=seen.unscheduled)
+    if seen.unscheduled:
+        unprotected = sorted(a for a in remote if not copy[a])
+    else:
+        unprotected = sorted(a for a in remote if not info["protected"].get(a, True))
+    return _check("encryption", WARNING if unprotected else OK, agents=unprotected)
+
+
+def _database_check(seen: _Backups) -> Check | None:
+    """The backups hold the database."""
+    if seen.elsewhere:
+        return _check("database_included", WARNING, elsewhere=True)
+    if seen.unscheduled:
         # no automatic backups: the setting says nothing yet, and nothing at
         # all when another tool makes them
-        if tool is None and not regular:
-            checks.append(_check("database_included", INFO, scheduled=False))
-    else:
-        addon = info.get("database_addon")
-        found = {"addon": addon} if addon else {}
-        checks.append(
-            _check("database_included", OK if info["include_database"] else WARNING, **found)
-        )
+        if seen.tool is None and seen.regular is None:
+            return _check("database_included", INFO, scheduled=False)
+        return None
+    addon = seen.info.get("database_addon")
+    found: Values = {"addon": addon} if addon else {}
+    return _check("database_included", OK if seen.info["include_database"] else WARNING, **found)
 
+
+def _apps_check(seen: _Backups, installed: list[str] | None) -> Check | None:
+    """No app is left out of the backups."""
     # what the schedule puts in; without one, what the newest backup holds
     # (one made for an occasion, before an update or a cleanup, says nothing)
-    usual_ones = [b for _, b in with_db if b.get("routine", True)]
-    by_other = unscheduled and bool(usual_ones) and not unseen
-    chosen = usual_ones[0].get("apps") if by_other else None if unscheduled else info.get("apps")
-    if installed and chosen is not None:
-        # one that holds the database has its own check
-        missing = sorted(set(installed) - {*chosen, info.get("database_addon")})
-        # one that could not be saved was not left out: "parts" names it
-        failed_apps = set(usual_ones[0].get("failed_apps") or []) if by_other else set()
-        left_out = [slug for slug in missing if slug not in failed_apps]
-        if left_out or not missing:
-            found = {"count": len(left_out), "apps": left_out} if left_out else {}
-            if by_other:
-                found["newest"] = True
-            checks.append(_check("apps_included", WARNING if left_out else OK, **found))
+    usual = [b for _, b in seen.with_db if b.get("routine", True)]
+    newest = usual[0] if seen.unscheduled and usual and not seen.unseen else None
+    chosen: list[str] | None = None
+    if newest is not None:
+        chosen = newest.get("apps")
+    elif not seen.unscheduled:
+        chosen = seen.info.get("apps")
+    if not installed or chosen is None:
+        return None
+    # one that holds the database has its own check
+    missing = sorted(set(installed) - {*chosen, seen.info.get("database_addon")})
+    # one that could not be saved was not left out: "parts" names it
+    failed = set(newest.get("failed_apps") or []) if newest is not None else set()
+    left_out = [slug for slug in missing if slug not in failed]
+    if missing and not left_out:
+        return None
+    found: Values = {"count": len(left_out), "apps": left_out} if left_out else {}
+    if newest is not None:
+        found["newest"] = True
+    return _check("apps_included", WARNING if left_out else OK, **found)
 
-    last_size = items[0][1]["size"] if items else 0
-    need = int(last_size * SPACE_FACTOR)
-    checks.append(
-        _check(
-            "space",
-            (WARNING if disk_free < need else OK) if last_size else UNKNOWN,
-            need=need,
-            free=disk_free,
-        )
-    )
 
-    failed_agents = sorted(
-        set(info["agent_errors"]) | set(items[0][1]["failed_agent_ids"] if items else [])
-    )
-    checks.append(_check("agents", WARNING if failed_agents else OK, agents=failed_agents))
+def _space_check(seen: _Backups, disk_free: int) -> Check:
+    """Room for one more backup like the last."""
+    last = seen.items[0][1]["size"] if seen.items else 0
+    need = int(last * SPACE_FACTOR)
+    status = (WARNING if disk_free < need else OK) if last else UNKNOWN
+    return _check("space", status, need=need, free=disk_free)
 
-    if rotation and auto is not None and auto["expiring"]:
-        # each deletes copies the other would keep
-        checks.append(
-            _check(
-                "cleaners",
-                WARNING,
-                tool=external_backups.AUTO_BACKUP,
-                count=auto["expiring"],
-            )
-        )
 
-    if small is not None:
-        checks.append(_small_check(small, now))
-        counted_by = small.get("counted_by")
-        # the app sees only what the Supervisor stores: this device and its network storage
-        # an app list that could not be read is no finding: only the dialog asks then
-        if (
-            counted_by
-            and counted_by["slug"]
-            and any(str(a).startswith("hassio.") for a in small.get("agents") or [])
-        ):
-            checks.append(_check("small_counted", WARNING, **counted_by))
+def _agents_check(seen: _Backups) -> Check:
+    """Every place took the last backup and answers."""
+    newest = seen.items[0][1]["failed_agent_ids"] if seen.items else []
+    failed = sorted(set(seen.info["agent_errors"]) | set(newest))
+    return _check("agents", WARNING if failed else OK, agents=failed)
 
+
+def _cleaners_check(auto: external_backups.AutoBackup | None) -> Check | None:
+    """Two that delete backups: each deletes copies the other would keep."""
+    if auto is None or not auto["expiring"]:
+        return None
+    return _check("cleaners", WARNING, tool=external_backups.AUTO_BACKUP, count=auto["expiring"])
+
+
+def _small_checks(small: small_backups.CountedStatus | None, now: datetime) -> list[Check]:
+    """The small backups in between, when they are on."""
+    if small is None:
+        return []
+    checks = [_small_check(small, now)]
+    counted_by = small.get("counted_by")
+    # the app sees only what the Supervisor stores: this device and its network storage
+    # an app list that could not be read is no finding: only the dialog asks then
+    if (
+        counted_by
+        and counted_by["slug"]
+        and any(str(a).startswith("hassio.") for a in small.get("agents") or [])
+    ):
+        checks.append(_check("small_counted", WARNING, **counted_by))
+    return checks
+
+
+def _attested_checks(attestations: dict[str, str], now: datetime) -> list[Check]:
+    """What only the person knows: the emergency kit, and a restore that was tried."""
     kit = attestations.get("emergency_kit")
-    checks.append(_check("emergency_kit", OK if kit else INFO, date=kit))
     tested = _parse(attestations.get("restore_test"))
     if tested is None:
         status = INFO
@@ -872,8 +960,10 @@ def backup_checks(
         status = WARNING
     else:
         status = OK
-    checks.append(_check("restore_test", status, date=attestations.get("restore_test")))
-    return checks
+    return [
+        _check("emergency_kit", OK if kit else INFO, date=kit),
+        _check("restore_test", status, date=attestations.get("restore_test")),
+    ]
 
 
 def _parts_check(

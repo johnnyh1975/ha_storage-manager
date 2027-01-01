@@ -2,52 +2,39 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 import logging
 from pathlib import Path
 from typing import Any
 
 from homeassistant.components import persistent_notification
-from homeassistant.config_entries import (
-    SIGNAL_CONFIG_ENTRY_CHANGED,
-    ConfigEntry,
-    ConfigEntryChange,
-)
-from homeassistant.const import EVENT_HOMEASSISTANT_STOP, EVENT_STATE_CHANGED, Platform
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import device_registry as dr
-from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import translation
-from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_time_change
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.typing import ConfigType
-from homeassistant.util import dt as dt_util
 
-from . import (
-    backups as backup_mod,
-)
 from . import (
     folder_explorer,
     influx_filter,
+    listeners,
     panel,
     recorder_config,
     repairs,
     rescue,
     services,
     settings_copy,
+    timed_runs,
     websocket_api,
 )
 from .const import (
-    CONF_ANALYSIS_HOUR,
     CONF_BACKUP_ROTATION,
-    CONF_NIGHTLY_RUN,
     CONF_NIGHTLY_THINNING,
     DOMAIN,
 )
 from .coordinator import StorageCoordinator
-from .errors import stopped_by_unload
 from .influx_client import INFLUX_DOMAIN
 from .store import ManagerStore
 from .undo_service import REVERTS_KEY as UNDO_REVERTS
@@ -98,13 +85,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: StorageConfigEntry) -> b
         raise
 
 
-async def _async_setup_entry(
-    hass: HomeAssistant, entry: StorageConfigEntry, store: ManagerStore
-) -> bool:
-    coordinator = StorageCoordinator(hass, entry, store)
-    await coordinator.async_prepare()
-    # what a restart left behind while a damaged copy was read
-    await hass.async_add_executor_job(rescue.clear_work, hass.config.config_dir)
+async def _async_after_cut(coordinator: StorageCoordinator, store: ManagerStore) -> None:
+    """Finish what a stop cut short, before any run starts, and note it."""
     # the note of a change a stop cut short stays until its settings are back:
     # a setup that fails before keeps it for the next start
     running = store.data.running if isinstance(store.data.running, dict) else None
@@ -132,6 +114,16 @@ async def _async_setup_entry(
             running.get("action"),
             running.get("started"),
         )
+
+
+async def _async_setup_entry(
+    hass: HomeAssistant, entry: StorageConfigEntry, store: ManagerStore
+) -> bool:
+    coordinator = StorageCoordinator(hass, entry, store)
+    await coordinator.async_prepare()
+    # what a restart left behind while a damaged copy was read
+    await hass.async_add_executor_job(rescue.clear_work, hass.config.config_dir)
+    await _async_after_cut(coordinator, store)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     # before any run: what was renamed while this was not loaded keeps its rules
@@ -147,223 +139,21 @@ async def _async_setup_entry(
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     await panel.async_register(hass)
 
-    @callback
-    def _update_issues() -> None:
-        repairs.async_update_issues(hass, coordinator)
-
-    _update_issues()
-    entry.async_on_unload(coordinator.async_add_listener(_update_issues))
-
-    async def _notify_problems() -> None:
-        try:
-            await coordinator.notifier.async_check()
-        except Exception:  # noqa: BLE001 - a notification never stops the integration
-            _LOGGER.warning("Notifications could not be sent", exc_info=True)
-
-    @callback
-    def _schedule_notify() -> None:
-        entry.async_create_background_task(hass, _notify_problems(), f"{DOMAIN}_notify_problems")
-
-    _schedule_notify()
-    entry.async_on_unload(coordinator.async_add_listener(_schedule_notify))
-    # every update reaches the panels that subscribed (websocket_api._subscribe)
-    entry.async_on_unload(coordinator.async_add_listener(coordinator.notify))
-
-    @callback
-    def _is_backup(event_data: EventStateChangedData) -> bool:
-        found = er.async_get(hass).async_get(event_data["entity_id"])
-        return found is not None and found.platform == "backup"
-
-    last_step: list[tuple[Any, ...]] = []
-
-    @callback
-    def _backup_changed(event: Any) -> None:
-        # a backup started, finished or failed: the backup list, its checks
-        # and the problem sensor are read again instead of waiting for the cache.
-        # The manager also reports the progress of an upload about once a
-        # second: only a new step counts, not the same step again.
-        if not isinstance(event, Event):
-            step = tuple(
-                str(getattr(event, name, "")) for name in ("manager_state", "stage", "state")
-            )
-            step = (type(event).__name__, *step)
-            if last_step and last_step[0] == step:
-                return
-            last_step[:] = [step]
-        coordinator.invalidate("backups", "backup_info", "health")
-        entry.async_create_background_task(
-            hass, coordinator.async_request_refresh(), "storage_manager_backup_changed"
-        )
-
-    # the backup manager's own events, and its entities as a fallback (the
-    # manager may load after Storage Manager)
-    manager = backup_mod.backup_manager(hass)
-    if manager is not None and hasattr(manager, "async_subscribe_events"):
-        entry.async_on_unload(manager.async_subscribe_events(_backup_changed))
-    entry.async_on_unload(
-        hass.bus.async_listen(EVENT_STATE_CHANGED, _backup_changed, event_filter=_is_backup)
-    )
-
-    @callback
-    def _is_rename(event_data: er.EventEntityRegistryUpdatedData) -> bool:
-        return event_data["action"] == "update" and "old_entity_id" in event_data
-
-    async def _renamed(event: Event[er.EventEntityRegistryUpdatedData]) -> None:
-        data = event.data
-        if data["action"] == "update" and "old_entity_id" in data:
-            await coordinator.async_follow_rename(data["old_entity_id"], data["entity_id"])
-
-    # rules follow an entity that is renamed (renames.py)
-    entry.async_on_unload(
-        hass.bus.async_listen(er.EVENT_ENTITY_REGISTRY_UPDATED, _renamed, event_filter=_is_rename)
-    )
-
-    @callback
-    def _is_device_removal(event_data: dr.EventDeviceRegistryUpdatedData) -> bool:
-        return event_data["action"] == "remove"
-
-    async def _sync_after_device() -> None:
-        try:
-            await coordinator.async_sync_package(automatic=True)
-        except Exception:  # noqa: BLE001 - the next start or nightly run writes it
-            _LOGGER.warning("Package file not rewritten after a device was removed", exc_info=True)
-
-    @callback
-    def _device_removed(event: Event[dr.EventDeviceRegistryUpdatedData]) -> None:
-        # a removed device takes its rule along; a re-paired one is a new device
-        if coordinator.forget_device_rule(event.data["device_id"]):
-            coordinator.async_update_listeners()
-            if coordinator.store.data.rule_excluded:
-                # a "don't record" rule went with it: its entities are recorded again
-                hass.async_create_task(_sync_after_device(), "storage_manager_package_after_device")
-
-    entry.async_on_unload(
-        hass.bus.async_listen(
-            dr.EVENT_DEVICE_REGISTRY_UPDATED, _device_removed, event_filter=_is_device_removal
-        )
-    )
-
-    async def _hourly(_now: datetime) -> None:
-        if not coordinator.database_ready:
-            return  # nothing to purge in a database that is not there
-        try:
-            await coordinator.async_run_retention(include_drop=True, include_daily=False)
-        except Exception as err:  # noqa: BLE001 - logged once an hour, the next hour tries again
-            if not stopped_by_unload(err):  # a reload stopped it: no failure
-                _LOGGER.warning("Hourly retention run failed", exc_info=True)
-
-    async def _daily(_now: datetime) -> None:
-        # one failing step must not keep the others (the nightly run) from running
-        for step in (
-            coordinator.async_sweep_statistics_off,
-            coordinator.async_prune_undo,
-            # Home Assistant's own job while its number is raised: also without the nightly run
-            coordinator.async_keep_standard,
-        ):
-            try:
-                await step()
-            except Exception as err:  # noqa: BLE001 - logged, the next step still runs
-                if not stopped_by_unload(err):  # a reload stopped it: no failure
-                    _LOGGER.warning("Daily step %s failed", step.__name__, exc_info=True)
-        # every day: a new device under the id of a rule is known at the next start
-        coordinator.renames.remember()
-        # a reload meanwhile closed this instance: the new one runs tomorrow
-        if coordinator.options[CONF_NIGHTLY_RUN] and not coordinator.lock.closed:
-            await coordinator.async_nightly("schedule")
-        elif not coordinator.lock.closed:
-            # what the standard left of archived entities (it runs without the others)
-            try:
-                await coordinator.influx.archive.async_run()
-            except Exception as err:  # noqa: BLE001 - logged, tomorrow tries again
-                if not stopped_by_unload(err):  # a reload stopped it: no failure
-                    _LOGGER.warning("Archive run failed", exc_info=True)
-
-    async def _database() -> None:
-        await coordinator.async_start_database()
-        if not coordinator.database_ready:
-            return  # no connection: the daily step sweeps once there is one
-        # statistics switched off before the restart: clear what was compiled since
-        try:
-            await coordinator.async_sweep_statistics_off()
-        except Exception as err:  # noqa: BLE001 - logged; the daily step tries again
-            if not stopped_by_unload(err):  # a reload stopped it: no failure
-                _LOGGER.warning("Clearing switched-off statistics failed", exc_info=True)
-
-        await _influx(dt_util.now())
-
-    async def _influx(now: datetime) -> None:
-        try:
-            await coordinator.async_influx_tick(now)
-        except Exception:  # noqa: BLE001 - logged; the next hour tries again
-            _LOGGER.warning("The hourly run for InfluxDB failed", exc_info=True)
-
-    async def _influx_watch(_now: datetime) -> None:
-        try:
-            await coordinator.async_influx_watch()
-        except Exception:  # noqa: BLE001 - logged; tried again soon
-            _LOGGER.warning("Looking after InfluxDB failed", exc_info=True)
-
-    @callback
-    def _influx_entry(change: ConfigEntryChange, changed: ConfigEntry) -> None:
-        # connected or removed: the filter file goes with the connection
-        if changed.domain == INFLUX_DOMAIN and change is not ConfigEntryChange.UPDATED:
-            coordinator.influx.follow_soon()
-
-    entry.async_on_unload(
-        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, _influx_entry)
-    )
+    listeners.async_listen(hass, entry, coordinator)
+    runs = timed_runs.TimedRuns(coordinator)
 
     async def _started(_hass: HomeAssistant) -> None:
         coordinator.mark_started()
         # not during setup: Home Assistant cancels a setup that waits on a
         # busy recorder; in the background it does not hold up the start
-        entry.async_create_background_task(hass, _database(), f"{DOMAIN}_database_start")
+        entry.async_create_background_task(
+            hass, runs.async_database_start(), f"{DOMAIN}_database_start"
+        )
 
     entry.async_on_unload(async_at_started(hass, _started))
-
-    async def _analysis(_now: datetime) -> None:
-        coordinator.schedule_daily_analysis()
-
-    async def _small_backup(now: datetime) -> None:
-        try:
-            made = await coordinator.async_small_backup_tick(now)
-        except Exception:  # noqa: BLE001 - logged once an hour, the next hour tries again
-            _LOGGER.warning("Small backup failed", exc_info=True)
-        else:
-            if made:
-                await coordinator.async_request_refresh()
-
-    # between Home Assistant's nightly purge, its own backup and the runs below
-    entry.async_on_unload(async_track_time_change(hass, _small_backup, minute=52, second=0))
-    # Hourly for "keep nothing", daily after HA's own nightly purge (04:12)
-    entry.async_on_unload(async_track_time_change(hass, _hourly, minute=17, second=0))
-    # Home Assistant works out the last hour's statistics just after the hour
-    entry.async_on_unload(async_track_time_change(hass, _influx, minute=7, second=0))
-    entry.async_on_unload(async_track_time_change(hass, _influx_watch, second="/15"))
-    entry.async_on_unload(async_track_time_change(hass, _daily, hour=4, minute=37, second=0))
-    entry.async_on_unload(
-        async_track_time_change(
-            hass,
-            _analysis,
-            hour=int(coordinator.options[CONF_ANALYSIS_HOUR]),
-            minute=5,
-            second=0,
-        )
-    )
-
-    @callback
-    def _stopping(_event: Event) -> None:
-        # the entry is not unloaded when Home Assistant stops: a running
-        # analysis would keep reading in the recorder's thread until it closes
-        coordinator.stop_analysis()
-        # a folder scan (of /media, say) would keep a thread busy in the shutdown
-        coordinator.cancel_folder_scan()
-        # reading a damaged copy too; hours being written end after a statistic
-        coordinator.rescue.stop()
-        # written with the time of the stop: notices wait until the next start
-        coordinator.store.schedule_save()
-
-    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _stopping))
+    for action, when in runs.schedule():
+        entry.async_on_unload(async_track_time_change(hass, action, **when))
+    listeners.async_listen_stop(hass, entry, coordinator)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
 
