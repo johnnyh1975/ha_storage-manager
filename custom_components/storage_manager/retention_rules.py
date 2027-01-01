@@ -70,7 +70,7 @@ class Settings:
         return replace(self, rules=rules)
 
     def with_entities(self, tiers: dict[str, str], excluded: dict[str, bool]) -> Settings:
-        """As ``Retention.set_tier`` and the exclusions would leave them."""
+        """As ``Tiers.set_tier`` and the exclusions would leave them."""
         retention = dict(self.retention)
         optout = set(self.optout)
         for entity_id, tier in tiers.items():

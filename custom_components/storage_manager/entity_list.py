@@ -267,8 +267,6 @@ class EntityList:
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: hass, store and the shared data come from it."""
         self._c = coordinator
-        self._usage: dict[str, usage_mod.EntityUsage] = {}
-        self._usage_at = 0.0
 
     async def async_raw_rows(
         self, entity_id: str, kind: str, before: float | None, limit: int

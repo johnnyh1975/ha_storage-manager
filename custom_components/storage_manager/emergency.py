@@ -1,4 +1,4 @@
-"""The emergency plan, orphans, events and the backup plan as the overview shows them."""
+"""The emergency plan: what frees space when the disk is nearly full."""
 
 from __future__ import annotations
 
@@ -59,7 +59,7 @@ class Plan(TypedDict):
 
 
 class Emergency:
-    """The emergency plan, orphans, events and the backup plan as the overview shows them."""
+    """The emergency plan: what frees space when the disk is nearly full."""
 
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: hass, store and the shared data come from it."""

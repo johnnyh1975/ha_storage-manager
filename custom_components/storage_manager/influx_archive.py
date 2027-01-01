@@ -224,6 +224,7 @@ class InfluxArchive:
         self._came_back = float("-inf")
         # entity -> the setting it had when the last preview named it
         self._shown: dict[str, Setting] = {}
+        coordinator.tiers.follow(self.settle)
 
     @property
     def _data(self) -> Archive:
@@ -400,7 +401,7 @@ class InfluxArchive:
 
     async def _async_own(self) -> dict[str, int]:
         """Entity -> days, where a setting of its own or a rule says so."""
-        tiers = {**await self._c.group_rules.async_enforced(), **self._c.store.data.retention}
+        tiers = {**await self._c.rules_enforced.async_enforced(), **self._c.store.data.retention}
         own = {e: days for e, tier in tiers.items() if (days := tier_days(tier)) is not None}
         for entity_id, days in self._c.rules.held().items():
             # no rule keeps it that long any more, and nobody was asked yet
@@ -568,7 +569,7 @@ class InfluxArchive:
         ]
         if not open_:
             return {}
-        rules = await self._c.group_rules.async_enforced()
+        rules = await self._c.rules_enforced.async_enforced()
         before, enforced = self.before(), self._c.rules.enforced()
         infos = (data.analysis or {}).get("entities") or {}
         out: dict[str, Goes] = {}
@@ -623,8 +624,8 @@ class InfluxArchive:
                 self._due.pop(entity_id, None)
                 if entry["set"] and self._c.rules.tier_of(entity_id) == entry["set"]:
                     # as it was before; that keeps more, so nothing goes
-                    self._c.retention.set_tier(entity_id, entry["before"], settle=False)
-            self._c.retention.settled()
+                    self._c.tiers.set_tier(entity_id, entry["before"], settle=False)
+            self._c.tiers.settled()
             if not self._on:
                 self._data["error"] = self._data["failed_since"] = None
         if fresh:
@@ -844,7 +845,6 @@ class InfluxArchive:
         last: ArchiveLast,
     ) -> None:
         """Shorten them, and note in ``last`` how it went."""
-        retention = self._c.retention
         before = {e: self._c.rules.tier_of(e) for e in good}
         by_days: dict[int, list[str]] = {}
         for entity_id, kept in good.items():
@@ -859,16 +859,16 @@ class InfluxArchive:
             ):
                 raise InfluxError("changed")
             for entity_id, kept in good.items():
-                retention.set_tier(entity_id, str(kept), settle=False)
+                self._c.tiers.set_tier(entity_id, str(kept), settle=False)
                 entry = self._on[entity_id]
                 if entry["set"] is None:
                     entry["before"] = before[entity_id]
                 entry["set"] = str(kept)
                 entry["freed"] = (entry["freed"] or 0) + frees[entity_id]
             self._hold(good)
-            retention.settled()
+            self._c.tiers.settled()
 
-        done = await retention.async_purge_now(
+        done = await self._c.purge.async_now(
             by_days,
             apply=apply,
             action="influx_archive",
@@ -964,7 +964,7 @@ class InfluxArchive:
     async def _async_rules(self) -> set[str]:
         """Entities a rule may cut now: a use that needs more days protects them."""
         try:
-            return set(await self._c.group_rules.async_due())
+            return set(await self._c.rules_enforced.async_due())
         except Exception:  # noqa: BLE001 - what a rule would cut stays until the next run
             _LOGGER.warning("What uses archived entities could not be read", exc_info=True)
             return set()

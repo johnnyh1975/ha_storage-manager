@@ -29,9 +29,8 @@ from custom_components.storage_manager import (
     outside_usage,
     usage,
 )
-from custom_components.storage_manager.const import DOMAIN, ISSUE_USAGE_DROPPED
+from custom_components.storage_manager.const import DOMAIN, ISSUE_USAGE_DROPPED, NOTICE_SECONDS
 from custom_components.storage_manager.entity_list import _group
-from custom_components.storage_manager.group_rules import NOTICE_SECONDS
 from custom_components.storage_manager.store import ManagerData
 from custom_components.storage_manager.usage import (
     CONFIRM_SECONDS,
@@ -740,7 +739,7 @@ async def _save_dashboard(hass: HomeAssistant, entity_ids: list[str]) -> None:
 async def _enforced(coordinator: Any) -> dict[str, str]:
     """What the retention runs would cut now, with the usage read afresh."""
     coordinator.usage._at = 0  # noqa: SLF001 - no cached usage
-    return await coordinator.group_rules.async_enforced()
+    return await coordinator.rules_enforced.async_enforced()
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -821,7 +820,7 @@ async def test_the_runs_cut_nothing_while_the_use_is_in_doubt(
     if tier == "drop":
         # every hour is older than "last hour only" keeps: the rule's notice first
         assert await run() == set()
-        waiting = coordinator.group_rules.waiting()
+        waiting = coordinator.rules_enforced.waiting()
         assert {e for e, _ in waiting} == set(ids.values())
         for entity_id, _ in waiting:
             coordinator.store.data.rule_watch["pending"][entity_id] -= NOTICE_SECONDS
@@ -884,7 +883,7 @@ async def test_nothing_is_cut_for_a_day_after_a_programs_folder_vanished(
             """Which of the three ways would act on the entity now."""
             coordinator.usage._at = 0  # noqa: SLF001 - no cached usage
             data.group_rules = {"integration:sm_test": "1"}
-            group = later.entity_id in await coordinator.group_rules.async_enforced()
+            group = later.entity_id in await coordinator.rules_enforced.async_enforced()
             data.group_rules = {"integration:sm_test": "excluded"}
             data.rule_excluded = []
             with patch.object(coordinator, "async_sync_package", AsyncMock()):
@@ -948,7 +947,7 @@ def test_a_tiles_trend_graph_and_unknown_custom_cards_count() -> None:
 def test_dont_record_leaves_what_a_custom_card_names() -> None:
     """Whether an unknown custom card draws history cannot be told: "don't record" leaves it."""
     from custom_components.storage_manager.const import TIER_EXCLUDED  # noqa: PLC0415
-    from custom_components.storage_manager.group_rules import protects  # noqa: PLC0415
+    from custom_components.storage_manager.retention_rules import protects  # noqa: PLC0415
 
     used = EntityUsage(custom_cards=["Home"])
     assert protects(used, TIER_EXCLUDED, 10)
@@ -1006,7 +1005,7 @@ def test_spans_as_the_cards_write_them() -> None:
 
 def test_offsets_and_long_spans_protect_from_rules() -> None:
     """A span shifted back reads further; a year on an ApexCharts card blocks a 7-day rule."""
-    from custom_components.storage_manager.group_rules import protects  # noqa: PLC0415
+    from custom_components.storage_manager.retention_rules import protects  # noqa: PLC0415
 
     config = {
         "views": [
@@ -1051,7 +1050,7 @@ def test_offsets_and_long_spans_protect_from_rules() -> None:
 
 def test_history_explorer_offsets_widened_starts_and_zero_spans() -> None:
     """defaultTimeOffset reaches back (upper case aligns a unit further), span start widens, 0 is the default."""
-    from custom_components.storage_manager.group_rules import protects  # noqa: PLC0415
+    from custom_components.storage_manager.retention_rules import protects  # noqa: PLC0415
 
     def card(**extra: Any) -> dict[str, Any]:
         return {"views": [{"cards": [extra]}]}

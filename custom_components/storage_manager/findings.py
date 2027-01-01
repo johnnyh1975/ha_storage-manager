@@ -262,10 +262,6 @@ class Findings:
         state = self._c.hass.states.get(entity_id)
         return state is not None and bool(state.attributes.get(ATTR_RESTORED))
 
-    def is_backup_kept(self, backup_id: str) -> bool:
-        """A person keeps this backup: nothing here deletes it."""
-        return backup_id in self._c.store.data.kept_backups
-
     def repack_possible(self) -> bool:
         """Whether a repack fits on the disk (SQLite: measured page layout)."""
         if not self._c.data:

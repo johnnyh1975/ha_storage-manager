@@ -877,7 +877,7 @@ async def test_changes_asked_for_while_the_entry_unloads_say_so(hass: HomeAssist
     coordinator = (await setup_entry(hass)).runtime_data
     calls = [
         lambda: coordinator.async_check_integrity(),
-        lambda: coordinator.async_purge_now(
+        lambda: coordinator.purge.async_now(
             {1: ["sensor.a"]}, apply=lambda: None, action="test", details={}
         ),
         lambda: coordinator.async_clean(["orphans"]),

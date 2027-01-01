@@ -1127,7 +1127,7 @@ class SettingsCopy:
         }
         # loading a rule ends the notice of all it reaches (_apply)
         confirms = {e for key in changed.get("group_rules", []) for e in rules.members(key)}
-        by_tier, waits = await self._c.group_rules.async_shortened_split(
+        by_tier, waits = await self._c.shortening.async_split(
             after, scope | confirms, confirms=confirms
         )
         archived = self._c.influx.archive.later(waits)
@@ -1271,9 +1271,9 @@ class SettingsCopy:
         self._c.set_kind_rules({k: target["kind_rules"].get(k) for k in advisor.KINDS})
         self._c.set_kind_auto({k: k in target["kind_auto"] for k in advisor.KINDS})
         for entity_id in touched:
-            self._c.retention.set_tier(entity_id, self._tier(target, entity_id), settle=False)
+            self._c.tiers.set_tier(entity_id, self._tier(target, entity_id), settle=False)
             data.dismissed.pop(entity_id, None)
-        self._c.retention.settled()
+        self._c.tiers.settled()
         self._c.store.schedule_save()
 
     def _revert(self, now: State, target: State, purged: set[str]) -> undo.Revert:
@@ -1309,7 +1309,7 @@ class SettingsCopy:
             "saved_at": plan.preview["source"]["at"],
             "changes": sum(len(v) for v in changed.values()),
         }
-        purge = await c.async_purge_now(
+        purge = await c.purge.async_now(
             plan.by_tier,
             apply=lambda: self._save(now, target, plan.events),
             action="settings_loaded",

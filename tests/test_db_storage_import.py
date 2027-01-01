@@ -142,7 +142,7 @@ async def test_the_rules_are_judged_and_only_the_chosen_ones_are_handed_on(
     with (
         patch.object(coordinator.usage, "async_get", fake_usage),
         patch.object(coordinator, "async_apply_recorder_changes") as apply,
-        patch.object(coordinator, "async_purge_now") as purge,
+        patch.object(coordinator.purge, "async_now") as purge,
     ):
         msg = await _ws(
             client,

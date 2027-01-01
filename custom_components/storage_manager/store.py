@@ -1003,6 +1003,10 @@ class ManagerData:
     # package file last written instead of writing it without them
     unreadable: list[str] = field(default_factory=list, compare=False)
 
+    def is_backup_kept(self, backup_id: str) -> bool:
+        """A person keeps this backup: nothing here deletes it."""
+        return backup_id in self.kept_backups
+
     @classmethod
     def from_dict(cls, data: dict[str, Any] | None) -> ManagerData:
         """Build from stored dict, tolerating missing keys."""
@@ -1140,7 +1144,7 @@ class ManagerData:
             not isinstance(stored, dict) or any(not is_tier(str(v)) for v in stored.values())
         ):
             # which entities are kept longer is not certain any more: nothing is
-            # cut to the standard then (keep_longer.py), everything stays longer
+            # cut to the standard then (standard_run.py), everything stays longer
             loaded.standard_days = None
             unknown_tiers = True
         # present but not readable: different from a field never set

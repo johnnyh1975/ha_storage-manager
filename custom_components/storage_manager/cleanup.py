@@ -958,7 +958,7 @@ class CleanupService:
                     rotation = [p for p in rotation if p["backup_id"] in shown]
                 gone: list[str] = []
                 freed, errs = await backup_mod.async_apply_rotation(
-                    self._c.hass, rotation, gone, is_kept=self._c.findings.is_backup_kept
+                    self._c.hass, rotation, gone, is_kept=self._c.store.data.is_backup_kept
                 )
                 if gone:
                     deleted["backups"] = gone[:LOG_IDS_MAX]

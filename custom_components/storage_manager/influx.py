@@ -85,7 +85,7 @@ from .store import InfluxState, is_damaged
 if TYPE_CHECKING:
     from .advisor import EntityFacts
     from .coordinator import StorageCoordinator
-    from .grafana import Asked
+    from .grafana import Asked, Grafana
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -242,6 +242,8 @@ class Influx:
         self._lines: str | None = None
         # an InfluxDB beside Home Assistant, and when it was looked for
         self._near: tuple[float, Near | None] | None = None
+        # Grafana registers here: nothing in this module depends on it
+        self.dashboards: Grafana | None = None
         self.watch = InfluxWatch(coordinator)
         self.keep = InfluxKeep(coordinator, self._async_target)
         self.pick = InfluxPick(
@@ -342,7 +344,8 @@ class Influx:
         if dry_run:
             found, touched = await self.keep.async_preview(change)
             # other dashboards that lose what goes
-            return {**found, "grafana": await self._c.grafana.async_reads(touched)}
+            reads = await self.dashboards.async_reads(touched) if self.dashboards else None
+            return {**found, "grafana": reads}
         await self.keep.async_set(change, final=final)
         return await self.async_status()
 
@@ -487,15 +490,16 @@ class Influx:
                 slug, url, steps = await self._async_app_steps(install)
             else:
                 await influx_setup.async_check(hass, url, verify_ssl, **sign_in)
-            plan = await self._c.grafana.async_plan(**grafana) if grafana else None
+            dashboards = self.dashboards
+            plan = await dashboards.async_plan(**grafana) if grafana and dashboards else None
             entered = {"url": url, "verify_ssl": verify_ssl, "database": database, "app": slug}
 
             async def connect() -> None:
                 made = await self.async_connect(copy=copy, **entered, **sign_in)
                 self._lines = made["yaml"]
                 # with lines to write by hand InfluxDB is connected after a restart
-                if plan and made["yaml"] is None:
-                    await self._c.grafana.async_begin(plan, made["readers"], before)
+                if plan and dashboards and made["yaml"] is None:
+                    await dashboards.async_begin(plan, made["readers"], before)
 
             steps.append((CONNECT, connect))
             before = [step for step, _work in steps]

@@ -351,7 +351,7 @@ async def test_a_kept_backup_stays(hass: HomeAssistant, hass_ws_client) -> None:
         assert not (await keep("nowhere", True))["success"]
         with pytest.raises(HomeAssistantError, match="backup_gone"):
             await coordinator.async_keep_backup("nowhere", True)
-        assert not coordinator.findings.is_backup_kept("nowhere")
+        assert not coordinator.store.data.is_backup_kept("nowhere")
 
         # kept while the deletion runs already: asked again before each one
         real = coordinator.findings.backup_plan

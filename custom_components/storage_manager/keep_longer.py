@@ -3,7 +3,7 @@
 Home Assistant knows one retention for everything (``purge_keep_days``). An
 entity with a longer tier (``long_days``) needs that number at least as high
 as the longest one chosen. Everything else keeps the standard: the daily run
-deletes what Home Assistant's purge would have deleted, states, events and
+(standard_run.py) deletes what Home Assistant's purge would have deleted, states, events and
 5-minute statistics older than the standard.
 
 Who raises the number:
@@ -34,15 +34,13 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, TypedDict
 
-from homeassistant.core import valid_entity_id
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
-from . import database, estimate, recorder_config
-from .const import HA_DEFAULT_KEEP_DAYS, NOTICE_SECONDS, long_days
+from . import estimate, recorder_config
+from .const import HA_DEFAULT_KEEP_DAYS, NOTICE_SECONDS
 from .retention_rules import KEEP_DAYS
-from .store import is_damaged
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -50,8 +48,6 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 RAN_WITH = "storage_manager_ran_with"
-# entities per purge: the recorder puts them all into one query
-PURGE_CHUNK = 400
 
 
 class Lapsed(TypedDict):
@@ -104,7 +100,7 @@ class Status(TypedDict):
 
 
 class KeepLonger:
-    """The standard, the longest retention chosen, and the run that keeps them apart."""
+    """What the standard becomes when entities are kept longer, and their notices."""
 
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: hass, store and the lock come from it."""
@@ -229,30 +225,6 @@ class KeepLonger:
             item["bytes"] += estimate.freed_bytes(entities.get(entity_id) or {}, now)
             item["let"] = item["let"] and entity_id in watch["let"]
         return list(found.values())
-
-    async def async_answer(self, entity_ids: list[str], *, keep: bool) -> None:
-        """Keep the history of these entities as long as before, or let it go when its time is up."""
-        watch = self._c.store.data.keep_watch
-        waiting = {e: str(watch["seen"][e][0]) for e in entity_ids if e in watch["pending"]}
-        if not waiting:
-            return  # answered already, or back under its rule
-        if not keep:
-            watch["let"] = sorted({*watch["let"], *waiting})
-            self._c.store.schedule_save()
-            await self._c.async_refresh()
-            return
-        entry = er.async_get(self._c.hass).async_get(next(iter(waiting)))
-        rules, tier = self._c.group_rules, next(iter(waiting.values()))
-        if entry and entry.device_id:
-            key = f"device:{entry.device_id}"
-            there = set(self._c.rules.members(key))
-            # one rule for the device, when it is all about this device and shortens nothing
-            if set(waiting) <= there and len(set(waiting.values())) == 1:
-                shown = await rules.async_preview(key, tier)
-                if key not in self._c.rules.stored() and not shown["by_tier"]:
-                    await rules.async_set(key, tier, expect=[])
-                    return
-        await self._c.async_apply_recorder_changes(retention=waiting)
 
     def _step(self) -> Step | None:
         """What the user has to write into configuration.yaml, if anything."""
@@ -388,58 +360,3 @@ class KeepLonger:
             self._keep_in_settings()
             return
         self.note()
-
-    async def async_run(self) -> int:
-        """Delete what the standard no longer keeps; the entities it went through."""
-        self.check()
-        if not self._c.rules.enforced():
-            return 0
-        if is_damaged(self._c.store.data.integrity):
-            _LOGGER.warning("The standard retention waits: the database failed its integrity check")
-            return 0
-        if not (await self._c.async_schema())["ok"]:
-            _LOGGER.warning(
-                "The standard retention waits: the recorder schema is not the expected one"
-            )
-            return 0
-        async with self._c.lock:
-            # as it is once it is this run's turn: a tier set meanwhile holds
-            self.check()
-            if not self._c.rules.enforced():
-                return 0
-            standard = self._c.rules.standard()
-            before = time.time() - standard * 86400
-            longer = set(self._c.rules.days())
-            recorded = await database.async_recorded_entities(self._c.hass)
-            others = [e for e in recorded if e not in longer and valid_entity_id(e)]
-            others = self._c.influx.archive.hold_back({standard: others}).get(standard, [])
-            details: dict[str, Any] = {"entities": len(others), "days": standard}
-
-            def write(failed: dict[str, Any]) -> None:
-                self._c.store.log("standard_run", 0, {**details, **failed})
-
-            async with self._c.store.async_scheduled("retention", {"entities": len(others)}, write):
-                left = 0
-                for start in range(0, len(others), PURGE_CHUNK):
-                    left += await database.async_purge_entities(
-                        self._c.hass, others[start : start + PURGE_CHUNK], standard
-                    )
-                if left:
-                    details["rows_left"] = left
-                await database.async_delete_events(
-                    self._c.hass,
-                    await database.async_event_types(self._c.hass),
-                    before=before,
-                )
-                await database.async_delete_short_term(self._c.hass, before)
-            self._forget_gone({*recorded, *self._c.known_entities()})
-        return len(others)
-
-    def _forget_gone(self, there: set[str]) -> None:
-        """Longer tiers of ids without rows and without an entity (left by a rename)."""
-        retention = self._c.store.data.retention
-        gone = [e for e, tier in retention.items() if long_days(tier) and e not in there]
-        for entity_id in gone:
-            del retention[entity_id]
-        if gone:
-            self._c.store.schedule_save()
