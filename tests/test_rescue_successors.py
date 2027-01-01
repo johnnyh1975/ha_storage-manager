@@ -151,6 +151,7 @@ async def test_three_meters_become_one(
     assert (trial["next"], trial["brought"]) == (OLD, 0)
     assert older["then"] == pytest.approx(12) and old["then"] == pytest.approx(12)
     assert old["now"] == pytest.approx(36 / 2 / (96 / 24)) and not old["far"] and trial["far"]
+    assert older["unit"] == "Wh" and older["unit_now"] == "kWh"
     assert _line(shown, OLD_TEMP)["empty_days"] == 10
     # the answer that was shown first no longer counts
     assert await ask("statistics", scan=first["id"]) == "rescue_expired"

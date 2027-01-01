@@ -81,6 +81,7 @@ class Shown(TypedDict):
     # use per day of a meter in the unit of now, then and now
     then: float | None
     now: float | None
+    unit_now: str | None
     far: bool
     # "grid", "return" or "solar" when the Energy dashboard uses both for different things
     role: str | None
@@ -170,6 +171,7 @@ class _Choice(TypedDict):
     aged: bool
     then: float | None
     now: float | None
+    unit_now: str | None
     far: bool
     role: str | None
     role_now: str | None
@@ -186,6 +188,7 @@ _NOTHING: _Choice = {
     "aged": False,
     "then": None,
     "now": None,
+    "unit_now": None,
     "far": False,
     "role": None,
     "role_now": None,
@@ -264,6 +267,7 @@ def put_together(
         outer = next((o for _, o, _ in chosen if o is not line and _inside(line, o)), None)
         if meter and rows:
             result["then"], result["now"] = _per_day(rows), target["per_day"]
+            result["unit_now"] = target["unit"]
             result["far"] = _far(result["then"], result["now"])
         role = roles.get(old["statistic_id"])
         if role and target["role"] and role != target["role"]:

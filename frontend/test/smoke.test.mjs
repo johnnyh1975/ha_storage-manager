@@ -7185,7 +7185,7 @@ describe("2.1: full review", () => {
       assert.match(text, /Days that stay empty: 19/);
       assert.match(text, /512,345\s*Hourly values/);
       assert.match(text, /at most 57 hourly values/);
-      assert.match(text, /because the entity is gone: 3\.\s*sensor\.old_plug/);
+      assert.match(text, /keeps no statistics today: 3\.\s*sensor\.old_plug/);
       assert.match(text, /Older than what you keep, and therefore left out: 1\.\s*sensor\.meter_1/);
       const fold = (name) => dialog.locator("details", { hasText: name }).first();
       for (const [name, count] of [["On the Energy dashboard", 4], ["Converted to the unit", 2], ["Meters run on", 12], ["All that get", 61]]) {
@@ -7226,6 +7226,177 @@ describe("2.1: full review", () => {
       await panel.locator(".dialog", { hasText: "Stopped before the end" }).waitFor();
       assert.match(await dialog.textContent(), /Changed since the preview and therefore left out: 2/);
       await press("Close");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("old statistics: an old entity gets a successor", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const dialog = panel.locator(".dialog");
+      const calls = (type) => page.evaluate((x) => window.__calls.filter((c) => c.type.endsWith(x)), type);
+      const press = (name) => dialog.getByRole("button", { name, exact: true }).click();
+      const shot = async (name) => process.env.SHOTS && dialog.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
+      await page.addScriptTag({ content: AXE });
+      const axe = async (when) => assert.deepEqual(await page.evaluate(async () => {
+        const box = document.querySelector("storage-manager-panel").renderRoot.querySelector(".dialog");
+        const result = await window.axe.run(box, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
+        return result.violations.map((v) => v.id);
+      }), [], `axe: ${when}`);
+      await page.evaluate(() => {
+        const old = (statistic_id, more) => ({ statistic_id, unit: "kWh", meter: true, energy: false, hours: 9000, first: 1704067200, last: 1746700000,
+          cost: null, target: null, brought: 0, ...more });
+        window.__rescue = { left: {}, olds: [
+          old("sensor.meter_old", { energy: true, cost: "sensor.meter_old_cost" }), old("sensor.meter_old_cost", { unit: "EUR" }),
+          old("sensor.meter_2019", { first: 1549152000, last: 1704900000 }), old("sensor.meter_trial", { first: 1709251200, last: 1717200000 }),
+          old("sensor.garden", { unit: "\u00b0C", meter: false }), old("sensor.sold", {}), old("sensor.plain", {}), old("sensor.seventh", {}), old("sensor.last_one", {})] };
+        window.__successors = { "sensor.meter_old": [{ entity_id: "sensor.meter_new", name: "Electricity meter" }, { entity_id: "sensor.solar", name: "Solar yield" },
+          ...Array.from({ length: 40 }, (_, i) => ({ entity_id: `sensor.plug_${i}`, name: `Plug ${i}` }))] };
+        for (const id of ["sensor.meter_2019", "sensor.meter_trial", "sensor.sold"]) window.__successors[id] = window.__successors["sensor.meter_old"].slice(0, 2);
+        const joins = { brought: 9000, until: 1746700000, next: "sensor.meter_new", next_start: 1746705600, empty_days: 0, both_days: 0, aged: false,
+          then: 9.04, now: 11.2, unit_now: "kWh", far: false, role: null, role_now: null };
+        window.__found = {
+          "sensor.meter_old": joins,
+          "sensor.meter_2019": { ...joins, until: 1704060000, next: "sensor.meter_old", both_days: 14, aged: true },
+          "sensor.meter_trial": { ...joins, brought: 0, until: null, next: "sensor.meter_old", then: 310, far: true },
+          "sensor.sold": { ...joins, empty_days: 40, next_start: 1750160000, role: "grid", role_now: "return" },
+        };
+      });
+      await tab(page, panel, "database");
+      const toggle = panel.locator("#sec-rescue .fold-toggle");
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+      await panel.locator("#sec-rescue .rescue-open").click();
+      await press("Read");
+      await dialog.locator(".rescue-strip").waitFor();
+      assert.match(await dialog.textContent(), /Old entities without a successor: 9/);
+      await axe("old entities in the result");
+      await shot("olds-1-result");
+      await dialog.locator(".rescue-olds-open").click();
+
+      // the Energy dashboard's first, the others fold; nothing is chosen by itself
+      const rows = dialog.locator(".rescue-olds > li");
+      assert.equal(await rows.count(), 5);
+      assert.match(await rows.first().textContent(), /sensor\.meter_old.*kWh, .*On the Energy dashboard/s);
+      assert.equal(await dialog.locator(".rescue-to").count(), 0);
+      await dialog.locator("summary", { hasText: "More" }).click();
+      await until(() => rows.count(), 9, "the others");
+      await dialog.locator("input[type=search]").fill("LAST");
+      await until(() => rows.count(), 1, "found by name");
+      await dialog.locator("input[type=search]").fill("nothing like it");
+      await until(async () => /Nothing found/.test(await dialog.textContent()), true, "nothing found");
+      await dialog.locator("input[type=search]").fill("");
+
+      const choose = async (old, name) => {
+        await dialog.getByRole("button", { name: new RegExp(`: ${old}$`) }).click();
+        await dialog.getByRole("radio", { name }).waitFor();
+        if (old === "sensor.meter_old" && name === "Electricity meter") {
+          assert.ok(await dialog.getByRole("radio", { name: "No successor" }).isChecked(), "nothing is chosen beforehand");
+          assert.equal(await dialog.locator("input[type=radio]").count(), 31);
+          assert.match(await dialog.textContent(), /Not shown: 12/);
+          for (const box of await dialog.locator(".rescue-pick label").all()) assert.ok((await box.boundingBox()).height >= 44);
+          await axe("who goes on");
+          await shot("olds-3-pick");
+          await dialog.locator("input[type=search]").fill("meter_new");
+          await until(() => dialog.locator("input[type=radio]").count(), 1, "one found");
+        }
+        await dialog.getByRole("radio", { name }).check();
+        await press("Choose");
+        await dialog.locator(".rescue-olds").waitFor();
+      };
+      await choose("sensor.meter_old", "Electricity meter");
+      const first = await rows.first().textContent();
+      assert.match(first, /Joins up with its own values from 5\/8\/25/);
+      assert.match(first, /Then 9 kWh a day, now 11/);
+      assert.match(first, /statistic of their own: sensor\.meter_old_cost/);
+      await choose("sensor.meter_2019", "Electricity meter");
+      await choose("sensor.meter_trial", "Electricity meter");
+      await dialog.locator("input[type=search]").fill("sold");
+      await choose("sensor.sold", "Solar yield");
+      assert.deepEqual((await calls("rescue_assign")).at(-1).successors, {
+        "sensor.meter_old": "sensor.meter_new", "sensor.meter_2019": "sensor.meter_new", "sensor.meter_trial": "sensor.meter_new", "sensor.sold": "sensor.solar" });
+      const row = async (name) => (await rows.filter({ hasText: name }).first().textContent()).replace(/\s+/g, " ");
+      assert.match(await row("sensor.meter_2019"), /Joins up with sensor\.meter_old.*Days on which both ran: 14.*older than you keep stays out/);
+      assert.match(await row("sensor.meter_trial"), /Lies entirely within the time of sensor\.meter_old.*Then 310 kWh a day, now 11\. Really the same device/);
+      // it is beyond the first five, and stays in sight with its choice
+      assert.match(await row("sensor.sold"), /stay empty: 40.*Then grid consumption, now return to grid/);
+      await axe("what was chosen");
+      await shot("olds-2-chosen");
+
+      await press("Continue to the preview");
+      await dialog.getByText("This comes back").waitFor();
+      assert.match(await dialog.textContent(), /524,177[^]*without a successor: 5/);
+      const from = dialog.locator("details", { hasText: "From old entities" }).first();
+      assert.match(await from.locator("summary").textContent(), /3\s*$/);
+      await from.locator("summary").click();
+      assert.match(await from.textContent(), /from sensor\.meter_old, 1\/1\/24 – 5\/8\/25/);
+      await shot("olds-4-after");
+
+      // Back takes back what was chosen since this step was opened
+      await from.getByRole("button", { name: "Change" }).click();
+      await dialog.getByRole("button", { name: "Change: sensor.sold" }).click();
+      await dialog.getByRole("radio", { name: "No successor" }).check();
+      await press("Choose");
+      await until(async () => (await calls("rescue_assign")).at(-1).successors["sensor.sold"] === undefined, true, "one less");
+      await dialog.locator(".rescue-olds").waitFor();
+      await press("Back");
+      await dialog.getByText("This comes back").waitFor();
+      assert.equal((await calls("rescue_assign")).at(-1).successors["sensor.sold"], "sensor.solar");
+      const asked = (await calls("rescue_assign")).length;
+      await dialog.locator(".rescue-olds-open").click();
+      await press("Back");
+      await dialog.getByText("This comes back").waitFor();
+      assert.equal((await calls("rescue_assign")).length, asked, "nothing changed, nothing asked");
+
+      await press("Bring back");
+      await panel.locator(".dialog", { hasText: "Old statistics are back" }).waitFor();
+      assert.equal((await calls("rescue_statistics")).at(-1).scan, "fedcba9876543210");
+      await dialog.locator("summary", { hasText: "From old entities" }).click();
+      assert.match(await dialog.textContent(), /from sensor\.meter_2019/);
+      assert.equal(await dialog.getByRole("button", { name: "Change" }).count(), 0);
+      await axe("done");
+      await shot("olds-5-done");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("old statistics: only old entities, none that fits, and a result that is gone", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const dialog = panel.locator(".dialog");
+      const press = (name) => dialog.getByRole("button", { name, exact: true }).click();
+      await page.evaluate(() => {
+        const old = { statistic_id: "sensor.gas_total", unit: "m³", meter: true, energy: false, hours: 9000, first: 1704067200, last: 1746700000, cost: null, target: null, brought: 0 };
+        window.__rescue = { none: true, hours: 0, items: [], timeline: [], left: {}, olds: [old, { ...old, statistic_id: "sensor.gas_old" }] };
+        window.__successors = { "sensor.gas_old": [{ entity_id: "sensor.gas", name: "Gas" }] };
+        window.__found = { "sensor.gas_old": { brought: 0, aged: true, next: "sensor.gas" } };
+      });
+      await tab(page, panel, "database");
+      const toggle = panel.locator("#sec-rescue .fold-toggle");
+      if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+      await panel.locator("#sec-rescue .rescue-open").click();
+      await press("Read");
+      await dialog.getByText("Nothing comes back by itself").waitFor();
+      assert.match(await dialog.textContent(), /Only values of old entities/);
+      await press("Choose successor");
+      await dialog.getByRole("button", { name: "Choose successor: sensor.gas_total" }).click();
+      await dialog.getByText("No entity of today with a matching unit (m³)").waitFor();
+      assert.match(await dialog.textContent(), /appears after its first full hour/);
+      await press("Back");
+      await dialog.getByRole("button", { name: "Choose successor: sensor.gas_old" }).click();
+      await dialog.getByRole("radio", { name: "Gas" }).check();
+      await press("Choose");
+      await dialog.getByText("Older than what you keep. Nothing comes back here.").waitFor();
+      // what was read was thrown away meanwhile
+      await page.evaluate(() => (window.__assignFails = true));
+      await dialog.getByRole("button", { name: "Change: sensor.gas_old" }).click();
+      await dialog.getByRole("radio", { name: "No successor" }).check();
+      await press("Choose");
+      await panel.locator(".toast", { hasText: "no longer valid" }).waitFor();
+      assert.equal(await dialog.count(), 0);
       assert.deepEqual(errors, []);
     } finally {
       await close();

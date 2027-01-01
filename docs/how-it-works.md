@@ -161,6 +161,18 @@ The Energy dashboard is named in the preview when it still uses the old statisti
 
 **Meters.** Their sums started at 0 again after the damage. Today's sums are raised by the old total and what the meter counted in between, so the Energy dashboard shows no jump. When the reading does not fit (the meter was reset or replaced), nothing is made up for the time in between.
 
+One case cannot be told apart: a device that was replaced within the missing time, under the **same entity name**, and whose new reading is a little higher than the old one. The difference then shows once as use in the first hour after the gap. Home Assistant counts such a swap the same way.
+
+**Old entities and their successor.** Hours of an entity that no longer exists come back once you choose which entity of today goes on for it:
+
+- They fill only the time before the successor's first own hour, never a gap later on. What the successor measured itself is not touched.
+- The readings of two devices say nothing about each other, so they are never compared: the old total simply ends where the next one begins, and nothing is counted for the time in between.
+- Several old ones can have the same successor. Where two of them ran at the same time, the newer one counts from its first hour. One that lies entirely within the time of another brings nothing.
+- The preview points out what may speak against a choice: a use per day that is far from today's, or a different role on the Energy dashboard, such as grid consumption and return to grid.
+- The costs of an old meter are a statistic of their own and need a successor of their own.
+
+Only entities whose unit fits are offered. One that is brand new appears after its first full hour.
+
 **Undo** takes exactly these hours out again. When it is cut off (a full disk, a restart), press it once more and it carries on where it stopped.
 
 ## The statistics check
