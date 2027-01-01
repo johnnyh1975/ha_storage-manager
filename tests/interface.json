@@ -406,6 +406,11 @@
     "storage_manager/remove_exclusion_orphans": {
       "request_id": "optional"
     },
+    "storage_manager/rescue_assign": {
+      "request_id": "optional",
+      "scan": "required",
+      "successors": "required"
+    },
     "storage_manager/rescue_preview": {
       "key": "optional",
       "name": "required",
@@ -424,6 +429,11 @@
     },
     "storage_manager/rescue_stop": {
       "request_id": "optional"
+    },
+    "storage_manager/rescue_successors": {
+      "request_id": "optional",
+      "scan": "required",
+      "statistic_id": "required"
     },
     "storage_manager/retention_whatif": {
       "days": "required",
