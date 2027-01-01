@@ -7312,6 +7312,57 @@ describe("2.1: full review", () => {
     }
   });
 
+  test("old statistics out of the copy in InfluxDB: where it reaches, how far it is, when it is away", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      const dialog = panel.locator(".dialog");
+      const press = (name) => dialog.getByRole("button", { name, exact: true }).click();
+      await page.evaluate(() => {
+        const at = 1790823600 - 3600;
+        window.__influx = (more) => ({ sources: [{ kind: "influx", name: "influx:statistics", size: 0, at, until: at, short: 0, need: 4e6, ...more }] });
+        window.__sources = window.__influx();
+      });
+      await panel.locator("#sec-rescue .rescue-open").click();
+      const way = dialog.locator(".rescue-source", { hasText: "Copy in InfluxDB" });
+      await way.waitFor();
+      assert.match(await way.textContent(), /up to .*, joins up/);
+      assert.match(await dialog.textContent(), /Needs up to 3\.81 MB/);
+      await press("Cancel");
+
+      // not known how much there is, nor how far back
+      await page.evaluate(() => (window.__sources = window.__influx({ at: 0, until: null, short: null, need: 0 })));
+      await panel.locator("#sec-rescue .rescue-open").click();
+      await dialog.getByText("How far it goes back shows once it is read").waitFor();
+      assert.doesNotMatch(await dialog.textContent(), /for a while|1970/);
+      await rescueWait(page);
+      await page.evaluate(() => (window.__rescueStep = { step: "fetch", share: 0.3 }));
+      await press("Read");
+      await dialog.getByText("Taking the hourly values out of InfluxDB").waitFor();
+      await page.evaluate(() => (window.__rescueStep = { step: "read", share: 0.1 }));
+      await dialog.getByText("Hourly values taken out").waitFor();
+      await page.evaluate(() => window.__rescueDone());
+      await dialog.locator(".rescue-strip").waitFor();
+      await press("Cancel");
+      assert.match(await panel.locator("#sec-rescue").textContent(), /Read: Copy in InfluxDB/);
+
+      // connected, but without an answer: said beside the other sources, and without any
+      await rescueIs(page, { reading: null, read: null });
+      await page.evaluate(() => (window.__sources = { influx_away: true }));
+      await panel.locator("#sec-rescue .rescue-open").click();
+      await dialog.getByText("InfluxDB does not answer right now").waitFor();
+      assert.equal(await dialog.locator("input[type=radio]").count(), 2, "it cannot be chosen");
+      await press("Cancel");
+      await page.evaluate(() => (window.__sources = { sources: [], influx_away: true }));
+      await panel.locator("#sec-rescue .rescue-open").click();
+      await dialog.getByText("No source found").waitFor();
+      assert.match(await dialog.textContent(), /InfluxDB does not answer right now/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
   test("old statistics out of a backup: which one, its key, how far it is", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
@@ -7441,7 +7492,7 @@ describe("2.1: full review", () => {
       await dialog.getByText("You can leave the page").waitFor();
       await press("Close");
       await page.evaluate(() => window.__rescueDone());
-      await panel.locator(".toast", { hasText: "The old database is read" }).waitFor();
+      await panel.locator(".toast", { hasText: "The old statistics are read" }).waitFor();
       assert.equal(await dialog.count(), 0, "not forced on anyone");
       assert.equal(await button.textContent(), "See the result");
       assert.match(await section.textContent(), /Read: Damaged database/);

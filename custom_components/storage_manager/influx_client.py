@@ -44,6 +44,8 @@ LARGE = 100_000
 LONG = 8000
 # a query of InfluxDB 3 Core reads at most 432 files, one per 10 minutes with data
 SMALLEST_RANGE = 86400
+# where the newest hour is looked for first
+NEWEST_RANGE = 15 * 86400
 _FILE_LIMIT = "file limit"
 _SHARD_SIZE = re.compile(r"^storage_shard_disk_size\{(.*)\} (\S+)$", re.MULTILINE)
 _ORG_ID = re.compile("[0-9a-f]{16}")
@@ -516,6 +518,21 @@ class InfluxClient:
                 *await self._async_ranged(query, group, start, middle),
                 *await self._async_ranged(query, group, middle, end),
             ]
+
+    async def async_newest(self, before: float) -> float | None:
+        """The newest hour of an entity's statistic before a time; None: there is none."""
+        near = before - NEWEST_RANGE
+        for start, end in ((near, before), (0, near)):
+            found = await self._async_ranged(
+                f'SELECT "mean", "sum" FROM {quoted(MEASUREMENT)} WHERE "{TAG}"::tag !~ /:/ AND',
+                "ORDER BY time DESC LIMIT 1",
+                start,
+                end,
+            )
+            # version 3 is asked in parts, each with a newest hour of its own
+            if times := [values[0] for series in found for values in series["values"]]:
+                return float(max(times))
+        return None
 
     async def async_totals(self, start: float, end: float) -> dict[str, list[float]]:
         """Per statistic, for each of VALUES how many hours have it and their sum."""

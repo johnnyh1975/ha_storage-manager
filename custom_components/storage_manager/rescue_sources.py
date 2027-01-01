@@ -38,7 +38,8 @@ DAY = 86400
 class Source(TypedDict):
     """A file statistics can come from."""
 
-    # corrupt: put aside by Home Assistant; file: any other database; backup
+    # corrupt: put aside by Home Assistant; file: any other database; backup;
+    # influx: our copy in InfluxDB (rescue_influx.py)
     kind: str
     name: str
     size: int
@@ -62,6 +63,8 @@ class Sources(TypedDict):
     # the first hour there is now
     begins: float | None
     free: int
+    # InfluxDB is connected and did not answer
+    influx_away: bool
 
 
 def _in_use(db_url: str) -> Path | None:

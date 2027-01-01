@@ -605,6 +605,14 @@ class FakeInflux:
         start, end = int(within[1]), int(within[2])
         if self.longest is not None and end - start > self.longest:
             return error("Query would scan 500 Parquet files, exceeding the file limit.")
+        if "ORDER BY time DESC LIMIT 1" in query:
+            times = [
+                at
+                for statistic_id, hours in self.data[database].items()
+                for at, row in hours.items()
+                if start <= at < end and ":" not in statistic_id and {"mean", "sum"} & set(row)
+            ]
+            return series([said(["time", "mean"], [[max(times), None]])] if times else [])
         named = set(re.findall(r"\"statistic_id\" = '([^']+)'", query))
         out = []
         for statistic_id, hours in sorted(self.data[database].items()):
