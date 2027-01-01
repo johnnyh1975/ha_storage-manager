@@ -162,7 +162,7 @@ async def test_emergency_stops_before_a_step_without_room(hass: HomeAssistant) -
     last = coordinator.store.data.history[-1]["details"]
     assert last["deleted"]["entities"] == ["sensor.gone_big"]
     assert result["results"]["orphans"] > 0
-    assert "sensor.gone_small" in coordinator.orphans()["entities"]
+    assert "sensor.gone_small" in coordinator.findings.orphans()["entities"]
 
 
 async def test_emergency_refuses_a_database_server_and_recorded_events(hass: HomeAssistant) -> None:
@@ -240,28 +240,28 @@ async def test_an_entity_recorded_lately_is_not_taken_for_deleted(hass: HomeAssi
     entry = await setup_entry(hass)
     coordinator = entry.runtime_data
     await _two_orphans(hass, coordinator)
-    assert coordinator.orphans()["entities"] == []
+    assert coordinator.findings.orphans()["entities"] == []
     analysis = coordinator.store.data.analysis
     analysis["entities"]["sensor.gone_small"]["newest"] = time.time() - 2 * 86400
     analysis["generated_at"] = time.time()
-    assert coordinator.orphans()["entities"] == ["sensor.gone_small"]
+    assert coordinator.findings.orphans()["entities"] == ["sensor.gone_small"]
     # an analysis of yesterday saw it write just before: still not gone,
     # although that last row is now more than a day old
     analysis["generated_at"] = time.time() - 30 * 3600
     analysis["entities"]["sensor.gone_small"]["newest"] = time.time() - 31 * 3600
-    assert coordinator.orphans()["entities"] == []
+    assert coordinator.findings.orphans()["entities"] == []
     # the same for a statistic: compiled lately, its sensor may only be late
     analysis["generated_at"] = time.time()
     analysis["statistics"] = {
         "sensor.meter_late": {"source": "recorder", "last": time.time() - 3600},
         "sensor.meter_gone": {"source": "recorder", "last": time.time() - 3 * 86400},
     }
-    assert coordinator.orphans()["statistics"] == ["sensor.meter_gone"]
+    assert coordinator.findings.orphans()["statistics"] == ["sensor.meter_gone"]
     # a long analysis read "newest" at its start: counted from then
     analysis["generated_at"] = time.time()
     analysis["duration_s"] = 2 * 3600
     analysis["entities"]["sensor.gone_small"]["newest"] = time.time() - 25 * 3600
-    assert "sensor.gone_small" not in coordinator.orphans()["entities"]
+    assert "sensor.gone_small" not in coordinator.findings.orphans()["entities"]
 
 
 async def test_emergency_stops_when_a_purge_outlasts_the_wait(hass: HomeAssistant) -> None:

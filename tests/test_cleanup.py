@@ -223,7 +223,7 @@ async def test_clean_errors(hass: HomeAssistant) -> None:
     async with coordinator._lock:
         with pytest.raises(HomeAssistantError):
             await coordinator.async_clean(["files"])
-    with patch.object(coordinator.safety, "repack_possible", return_value=False):
+    with patch.object(coordinator.findings, "repack_possible", return_value=False):
         result = await coordinator.async_clean(["repack", "docker"], hog_keys=["bogus"])
     assert "not enough free space for repack" in result["errors"]
     assert "docker cleanup needs the Supervisor" in result["errors"]
@@ -285,7 +285,7 @@ async def test_deleted_entities_wait_for_the_start_and_keep_what_energy_shows(
     finally:
         hass.set_state(CoreState.running)
     used = {"sensor.meter": EntityUsage(energy=True)}
-    with patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=used)):
+    with patch.object(coordinator.usage, "async_get", AsyncMock(return_value=used)):
         preview = await coordinator.async_preview(["statistics"])
     assert preview["statistics"]["items"] == ["sensor.gone"]
 
@@ -342,7 +342,7 @@ async def test_delete_events(hass: HomeAssistant, hass_ws_client) -> None:
     await async_wait_recording_done(hass)
     await coordinator.async_run_analysis()
     coordinator.store.data.filters = {"event_types": ["noisy_event"]}
-    overview = {e["event_type"]: e for e in coordinator.events_overview()}
+    overview = {e["event_type"]: e for e in coordinator.findings.events_overview()}
     assert overview["noisy_event"]["excluded"] and overview["noisy_event"]["deletable"]
     assert not overview.get("state_changed", {"deletable": False})["deletable"]
     preview = await coordinator.async_preview(["events"])
@@ -477,7 +477,7 @@ async def test_orphans_ignore_dead_selection(hass: HomeAssistant) -> None:
     coordinator.store.data.analysis["entities"]["sensor.removed"] = {"est_bytes": 10}
     with (
         patch.object(database, "async_last_values", AsyncMock(return_value=values)),
-        patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=usage)),
+        patch.object(coordinator.usage, "async_get", AsyncMock(return_value=usage)),
         patch.object(database, "async_purge_entities", AsyncMock(return_value=0)) as purge,
         patch.object(database, "async_clear_statistics", AsyncMock()),
         patch.object(database, "async_wait_idle", AsyncMock(return_value=True)),
@@ -547,7 +547,7 @@ async def test_orphan_statistics_bytes(hass: HomeAssistant) -> None:
         "est_bytes": 500,
     }
     with patch.object(
-        coordinator,
+        coordinator.findings,
         "orphans",
         return_value={
             "entities": [],
@@ -579,7 +579,7 @@ async def test_cleanup_deletes_only_what_the_preview_showed(hass: HomeAssistant)
     await _orphan(hass, "sensor.later")
     await async_wait_recording_done(hass)
     await coordinator.async_run_analysis()
-    assert "sensor.later" in coordinator.orphans()["entities"]
+    assert "sensor.later" in coordinator.findings.orphans()["entities"]
     later = await _states(hass, "sensor.later")
     first = await _states(hass, "sensor.first")
 
@@ -658,12 +658,12 @@ async def test_selection_from_a_plan(hass: HomeAssistant) -> None:
         patch.object(coordinator.unused, "async_unused_selection", unused),
         patch.object(coordinator, "async_dead_selection", dead),
         patch.object(
-            coordinator,
+            coordinator.findings,
             "events_selection",
             return_value=[{"event_type": "e", "est_bytes": 3, "rows": 1}],
         ),
         patch.object(
-            coordinator,
+            coordinator.findings,
             "orphans",
             return_value={"entities": ["sensor.o"], "statistics": ["sensor.s"], "entity_bytes": 0},
         ),
@@ -980,7 +980,7 @@ async def test_backups_and_files_follow_the_plan(hass: HomeAssistant) -> None:
     rotation = AsyncMock(return_value=(5, []))
     hog = AsyncMock(return_value=3)
     with (
-        patch.object(coordinator.emergency, "backup_plan", side_effect=[shown, later]),
+        patch.object(coordinator.findings, "backup_plan", side_effect=[shown, later]),
         patch.object(
             cleanup.backup_mod,
             "async_list",
@@ -1062,9 +1062,9 @@ async def test_an_empty_list_selects_no_statistics_and_no_events(hass: HomeAssis
         assert await coordinator.async_unused_selection([]) == []
         assert await coordinator.async_unused_selection(None) == items
     events = [{"event_type": "e", "deletable": True, "excluded": True}]
-    with patch.object(coordinator.emergency, "events_overview", return_value=events):
-        assert coordinator.events_selection([]) == []
-        assert coordinator.events_selection(None) == events
+    with patch.object(coordinator.findings, "events_overview", return_value=events):
+        assert coordinator.findings.events_selection([]) == []
+        assert coordinator.findings.events_selection(None) == events
 
 
 async def test_the_entry_with_its_undo_is_on_disk_when_the_cleanup_returns(

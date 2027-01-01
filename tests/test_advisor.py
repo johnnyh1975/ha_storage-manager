@@ -244,7 +244,7 @@ async def test_the_panel_hears_who_reads_the_history(hass: HomeAssistant) -> Non
         "sensor.program": outside("history"),
         "sensor.mention": outside("settings"),
     }
-    with patch.object(coordinator, "async_usage", AsyncMock(return_value=used)):
+    with patch.object(coordinator.usage, "async_get", AsyncMock(return_value=used)):
         advice = await coordinator.advice.async_advice()
     history = {n: (advice[f"sensor.{n}"]["used"] or {}).get("history") for n in names}
     assert history == {"helper": True, "program": True, "mention": False, "nobody": None}
@@ -394,7 +394,7 @@ async def test_recommendations_empty(hass: HomeAssistant) -> None:
     assert coordinator.advice._top_entities() is None
     coordinator.data = None
     assert coordinator.recommendations() == []
-    assert coordinator.repack_possible() is False
+    assert coordinator.findings.repack_possible() is False
 
 
 @pytest.mark.usefixtures("prepared_hass")
@@ -839,7 +839,7 @@ async def test_auto_respects_usage_and_registry(hass: HomeAssistant) -> None:
         plain.entity_id: EntityUsage(),
     }
     with (
-        patch.object(coordinator.entity_list, "async_usage", return_value=usage),
+        patch.object(coordinator.usage, "async_get", return_value=usage),
         patch.object(type(coordinator.packages), "available", True),
         patch.object(coordinator, "async_sync_package", return_value=True),
     ):
@@ -863,11 +863,15 @@ async def test_system_log_events(hass: HomeAssistant) -> None:
         "events": [{"event_type": "system_log_event", "rows": 50000, "est_bytes": 9 * MB}],
     }
     hass.data["system_log"] = SimpleNamespace(fire_event=True)
-    assert coordinator.system_log_events() == {"fire_event": True, "rows": 50000, "bytes": 9 * MB}
+    assert coordinator.findings.system_log_events() == {
+        "fire_event": True,
+        "rows": 50000,
+        "bytes": 9 * MB,
+    }
     await coordinator.async_refresh()
     assert "system_log_events" in [r["id"] for r in coordinator.recommendations()]
     hass.data["system_log"] = SimpleNamespace(fire_event=False)
     await coordinator.async_refresh()
     assert "system_log_rows" in [r["id"] for r in coordinator.recommendations()]
     coordinator.store.data.analysis["events"] = []
-    assert coordinator.system_log_events() is None
+    assert coordinator.findings.system_log_events() is None

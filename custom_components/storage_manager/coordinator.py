@@ -67,10 +67,9 @@ from . import (
     write_heatmap,
 )
 from . import backups as backup_mod
-from . import usage as usage_mod
 from .advice import NOTHING_FREE, Advice, EntityAdvice, Recommendation, free_now
-from .advisor import EntityFacts, WhatIf
-from .analysis_types import Analysis, EntityInfo, Progress
+from .advisor import WhatIf
+from .analysis_types import Analysis, Progress
 from .cleanup import CleanupService
 from .const import (
     ADDONS_MAX_AGE,
@@ -97,10 +96,11 @@ from .const import (
     SIGNAL_UPDATED,
 )
 from .dead import DeadEntities
-from .emergency import Emergency, EventType
+from .emergency import Emergency
 from .entity_list import EntityList
 from .errors import ClosingLock, stopped_by_unload
 from .event_retention import EventRetention
+from .findings import Findings
 from .group_rules import GroupRules
 from .influx import Influx
 from .keep_longer import KeepLonger
@@ -128,6 +128,7 @@ from .switched_off import SwitchedOff
 from .thinning import BackupThinning
 from .undo_service import UndoService
 from .unused_statistics import SwitchedOn, Unused, UnusedStatistics
+from .usage_lookup import UsageLookup
 from .watch import PostDisableWatch
 
 _LOGGER = logging.getLogger(__name__)
@@ -162,6 +163,8 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         self.options = {**DEFAULT_OPTIONS, **entry.options}
         self.setup_at = time.time()
         self.rules = Rules(self)
+        self.findings = Findings(self)
+        self.usage = UsageLookup(self)
         self.undo = UndoService(self)
         self.dead = DeadEntities(self)
         self.statistics_age = StatisticsAge(self)
@@ -480,11 +483,11 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
             self.async_schedule_analysis()
 
         listed = backup_list["backups"] if backup_list else []
-        plan = self.backup_plan(backup_list)
+        plan = self.findings.backup_plan(backup_list)
         plan_deletable = sum(p["local_size"] for p in plan if p["action"] == "delete_local")
         backup_deletable = plan_deletable if self.options[CONF_BACKUP_ROTATION] else 0
         file_safe = files_scan["reclaimable_safe"] if files_scan is not None else 0
-        orphans = self.orphans()
+        orphans = self.findings.orphans()
         # attribute rows no state uses: nothing of Home Assistant removes them
         totals = (analysis or {}).get("totals") or {}
         unused_attributes = int(totals.get("loose_attribute_bytes") or 0)
@@ -600,9 +603,9 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
             "post_disable": self.watch.summary(),
             "problems": problems,
             "problems_unknown": [] if backup_info is not None else ["backups"],
-            "usage_unknown": self.entity_list.usage_unknown(),
-            "usage_unseen": self.entity_list.usage_unseen(),
-            "system_log": self.system_log_events(),
+            "usage_unknown": self.usage.unknown(),
+            "usage_unseen": self.usage.unseen(),
+            "system_log": self.findings.system_log_events(),
             "freed_total": self.store.data.freed_total,
             "busy": self.busy,
             "open_recommendations": [],
@@ -829,7 +832,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
                 self.store.add_db_sample(
                     file_bytes, int(sum(table_sizes.values())) if table_sizes else file_bytes
                 )
-            self.invalidate_usage()
+            self.usage.invalidate()
             await self.purge_watch.async_update(result)
             self.advice.update_writers(result)  # also asks for new health checks
             self.store.schedule_save()
@@ -1118,10 +1121,6 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         """Once an hour: make a small backup when one is due."""
         return await self.small_backups.async_tick(now)
 
-    def is_backup_kept(self, backup_id: str) -> bool:
-        """A person keeps this backup."""
-        return self.thinning.is_kept(backup_id)
-
     async def async_keep_backup(self, backup_id: str, keep: bool) -> None:
         """Keep one backup out of every deletion here, or let it go again."""
         await self.thinning.async_keep(backup_id, keep)
@@ -1287,10 +1286,6 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         return done
 
     # ---- switched-off left-overs (switched_off.py) ------------------------
-
-    def energy_left_over(self, entity_id: str) -> bool:
-        """A sensor the Energy dashboard no longer makes (Switched off lists it)."""
-        return self.switched_off.left_over(entity_id)
 
     async def async_switched_off(self) -> switched_off.Listed:
         """Switched-off helpers, automations, scripts and scenes nothing uses."""
@@ -1649,15 +1644,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         """Move the rules of a renamed entity to its new id (renames.py)."""
         return await self.renames.async_follow(old, new)
 
-    def invalidate_usage(self) -> None:
-        """Read where entities are used again on the next request."""
-        self.entity_list._usage_at = 0.0
-
     # ---- Advice (advice.py)
-
-    def entity_facts(self, entity_id: str, info: EntityInfo) -> EntityFacts:
-        """What is known of an entity; ``info`` is its entry in the analysis."""
-        return self.advice.facts(entity_id, info)
 
     async def async_advice(self) -> dict[str, EntityAdvice]:
         """Recommendation per analysed entity."""
@@ -1739,10 +1726,6 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         """Hide the notice about apps that cannot be looked into."""
         return await self.entity_list.async_hide_unseen(names)
 
-    async def async_usage(self, entity_ids: set[str]) -> dict[str, usage_mod.EntityUsage]:
-        """Usage of entities, cached for USAGE_MAX_AGE seconds."""
-        return await self.entity_list.async_usage(entity_ids)
-
     # ---- Safety (safety_service.py)
 
     async def async_safety_plan(
@@ -1795,14 +1778,6 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
     def safe_targets(self) -> list[str]:
         """Targets of the one-click safe cleanup (backups only with rotation on)."""
         return self.safety.safe_targets()
-
-    def repack_possible(self) -> bool:
-        """Whether a repack fits on the disk (SQLite: measured page layout)."""
-        return self.safety.repack_possible()
-
-    def live_bytes(self) -> int:
-        """Data in the database file (without free pages) as far as known."""
-        return self.safety.live_bytes()
 
     # ---- Retention (retention.py)
 
@@ -1871,25 +1846,3 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
     async def async_emergency_plan(self) -> emergency.Plan:
         """The emergency path when the disk is nearly full, step by step."""
         return await self.emergency.async_emergency_plan()
-
-    def orphans(self) -> emergency.Orphans:
-        """Recorded entities / statistics whose entity no longer exists."""
-        return self.emergency.orphans()
-
-    def backup_plan(
-        self, backup_list: backup_mod.Listing | None = None
-    ) -> list[backup_mod.Planned]:
-        """Rotation plan for local backup copies."""
-        return self.emergency.backup_plan(backup_list)
-
-    def events_overview(self) -> list[EventType]:
-        """Recorded event types with what deleting them would mean."""
-        return self.emergency.events_overview()
-
-    def system_log_events(self) -> emergency.SystemLog | None:
-        """system_log_event rows pile up when system_log fires an event per log entry."""
-        return self.emergency.system_log_events()
-
-    def events_selection(self, event_types: list[str] | None) -> list[EventType]:
-        """Event types to delete: the given ones, else every excluded type."""
-        return self.emergency.events_selection(event_types)

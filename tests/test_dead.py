@@ -111,7 +111,7 @@ async def test_dead_entities(hass: HomeAssistant, hass_ws_client) -> None:
     coordinator, ids, values, usage = await _dead_setup(hass)
     with (
         patch.object(database, "async_last_values", AsyncMock(return_value=values)),
-        patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=usage)),
+        patch.object(coordinator.usage, "async_get", AsyncMock(return_value=usage)),
         patch.object(coordinator, "async_schedule_analysis"),
     ):
         dead = await coordinator.async_dead_entities()
@@ -226,7 +226,7 @@ async def test_kept_on_purpose_is_not_offered(hass: HomeAssistant, kept: str) ->
         coordinator.store.data.stats_forever = [ids["free"]]
     with (
         patch.object(database, "async_last_values", AsyncMock(return_value=values)),
-        patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=usage)),
+        patch.object(coordinator.usage, "async_get", AsyncMock(return_value=usage)),
     ):
         dead = await coordinator.async_dead_entities()
     by_id = {i["entity_id"]: i for i in dead["items"]}
@@ -240,7 +240,7 @@ async def test_gone_waits_after_start(hass: HomeAssistant) -> None:
     coordinator.setup_at = time.time()
     with (
         patch.object(database, "async_last_values", AsyncMock(return_value=values)),
-        patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=usage)),
+        patch.object(coordinator.usage, "async_get", AsyncMock(return_value=usage)),
     ):
         dead = await coordinator.async_dead_entities()
     assert ids["gone"] not in {i["entity_id"] for i in dead["items"]}
@@ -260,7 +260,7 @@ async def test_an_entity_whose_integration_is_only_late_is_not_offered(
     }
     with (
         patch.object(database, "async_last_values", AsyncMock(return_value=values)),
-        patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value=usage)),
+        patch.object(coordinator.usage, "async_get", AsyncMock(return_value=usage)),
     ):
         dead = await coordinator.async_dead_entities()
     assert ids["gone"] not in {i["entity_id"] for i in dead["items"]}
@@ -271,7 +271,7 @@ async def test_dead_without_database(hass: HomeAssistant) -> None:
     coordinator, ids, _values, _usage = await _dead_setup(hass)
     with (
         patch.object(database, "async_last_values", AsyncMock(side_effect=RuntimeError)),
-        patch.object(coordinator.entity_list, "async_usage", AsyncMock(return_value={})),
+        patch.object(coordinator.usage, "async_get", AsyncMock(return_value={})),
     ):
         dead = await coordinator.async_dead_entities()
     # a placeholder that changed just now is not a week old: not offered

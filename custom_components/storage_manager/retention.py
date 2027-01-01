@@ -207,7 +207,7 @@ class Retention:
             self._c.store.log(log_action, 0, {"entities": changed, **(log_details or {})})
         for entity_id in [*retention, *excluded]:
             self._c.store.data.dismissed.pop(entity_id, None)
-        self._c.invalidate_usage()
+        self._c.usage.invalidate()
 
         status = self._c.recorder_status()
         result["restart_required"] = status["restart_required"]

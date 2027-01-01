@@ -95,7 +95,7 @@ async def test_left_overs_are_listed(hass: HomeAssistant, hass_ws_client) -> Non
     now = time.time()
     with (
         patch.object(switched_off.time, "time", return_value=now + LATER),
-        patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)),
+        patch.object(coordinator.usage, "async_get", AsyncMock(side_effect=lambda w: usage)),
     ):
         listed = await coordinator.async_switched_off()
         by_id = {i["entity_id"]: i for i in listed["items"]}
@@ -145,7 +145,7 @@ async def test_left_overs_are_listed(hass: HomeAssistant, hass_ws_client) -> Non
     stored = ManagerData.from_dict(coordinator.store.data.as_dict())
     assert stored.seen_off == coordinator.store.data.seen_off
     hass.states.async_set(ids["auto_recent"], "on")
-    with patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)):
+    with patch.object(coordinator.usage, "async_get", AsyncMock(side_effect=lambda w: usage)):
         await coordinator.async_switched_off()
     assert set(coordinator.store.data.seen_off) == {ids["auto_off"]}
 
@@ -163,14 +163,14 @@ async def test_turned_off_today_is_not_old(hass: HomeAssistant) -> None:
         .entity_id
     )
     hass.states.async_set(never, "off", {"last_triggered": None})
-    with patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)):
+    with patch.object(coordinator.usage, "async_get", AsyncMock(side_effect=lambda w: usage)):
         listed = await coordinator.async_switched_off()
     assert ids["auto_off"] not in [i["entity_id"] for i in listed["items"]]
     assert never not in [i["entity_id"] for i in listed["items"]]
     # the first sighting is saved, so a restart does not start the count again
     with (
         patch.object(coordinator.store, "schedule_save") as save,
-        patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)),
+        patch.object(coordinator.usage, "async_get", AsyncMock(side_effect=lambda w: usage)),
     ):
         hass.states.async_set(never, "on")
         await coordinator.async_switched_off()
@@ -184,7 +184,7 @@ async def test_turned_off_today_is_not_old(hass: HomeAssistant) -> None:
 async def test_nothing_before_a_month(hass: HomeAssistant) -> None:
     """Switched off today: not a left-over yet."""
     coordinator, _ids, usage = await _setup(hass)
-    with patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)):
+    with patch.object(coordinator.usage, "async_get", AsyncMock(side_effect=lambda w: usage)):
         assert await coordinator.async_switched_off() == {"items": [], "bytes": 0}
 
 
@@ -251,7 +251,7 @@ async def test_energy_sensors_left_over(hass: HomeAssistant) -> None:
     def listed() -> dict:
         return {i["entity_id"]: i for i in result["items"]}
 
-    with patch.object(coordinator, "async_usage", mock_usage):
+    with patch.object(coordinator.usage, "async_get", mock_usage):
         # before the energy sensors are set up, every one lacks its state
         result = await coordinator.async_switched_off()
         assert not listed()
@@ -267,7 +267,7 @@ async def test_energy_sensors_left_over(hass: HomeAssistant) -> None:
     assert disabled not in listed()
     with (
         patch.object(switched_off.time, "time", return_value=time.time() + LATER),
-        patch.object(coordinator, "async_usage", mock_usage),
+        patch.object(coordinator.usage, "async_get", mock_usage),
     ):
         result = await coordinator.async_switched_off()
     assert listed()[disabled]["left_over"] is False
@@ -277,7 +277,7 @@ async def test_energy_sensors_left_over(hass: HomeAssistant) -> None:
 
     seen = coordinator.store.data.seen_off
     first = seen[gone]
-    with patch.object(coordinator, "async_usage", mock_usage):
+    with patch.object(coordinator.usage, "async_get", mock_usage):
         await coordinator.async_switched_off()
         assert seen[gone] == first
         hass.set_state(CoreState.stopping)
@@ -317,12 +317,12 @@ async def test_energy_sensors_wait_for_home_assistant(hass: HomeAssistant) -> No
     hass.states.async_set(entity_id, "unavailable", {"restored": True})
     hass.set_state(CoreState.starting)
     try:
-        with patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)):
+        with patch.object(coordinator.usage, "async_get", AsyncMock(side_effect=lambda w: usage)):
             result = await coordinator.async_switched_off()
     finally:
         hass.set_state(CoreState.running)
     assert entity_id not in [i["entity_id"] for i in result["items"]]
-    with patch.object(coordinator, "async_usage", AsyncMock(side_effect=lambda w: usage)):
+    with patch.object(coordinator.usage, "async_get", AsyncMock(side_effect=lambda w: usage)):
         result = await coordinator.async_switched_off()
     assert entity_id in [i["entity_id"] for i in result["items"]]
 
@@ -345,7 +345,7 @@ async def test_energy_left_over_listed_once(hass: HomeAssistant) -> None:
     coordinator.setup_at = time.time() - 2 * 3600
     mock_usage = AsyncMock(side_effect=lambda w: usage)
     with (
-        patch.object(coordinator, "async_usage", mock_usage),
+        patch.object(coordinator.usage, "async_get", mock_usage),
         patch.object(database_mod, "async_last_values", AsyncMock(return_value={})),
     ):
         # energy not set up: Switched off cannot tell, so Dead entities lists it
@@ -358,4 +358,4 @@ async def test_energy_left_over_listed_once(hass: HomeAssistant) -> None:
     assert energy not in dead
     # only the Energy dashboard's own sensors move over
     assert other in dead
-    assert not coordinator.energy_left_over(other)
+    assert not coordinator.findings.energy_left_over(other)

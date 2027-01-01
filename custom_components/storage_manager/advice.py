@@ -17,9 +17,8 @@ from . import (
     advisor,
     health,
 )
-from .analysis_types import Amount, Analysis, EntityInfo
+from .analysis_types import Amount, Analysis
 from .const import (
-    TIER_DEFAULT,
     USAGE_MAX_AGE,
 )
 from .targets import (
@@ -224,44 +223,6 @@ class Advice:
         self._potential: Amount | None = None
         self._potential_key: tuple[Any, ...] | None = None
 
-    def facts(self, entity_id: str, info: EntityInfo) -> advisor.EntityFacts:
-        state = self._c.hass.states.get(entity_id)
-        entry = er.async_get(self._c.hass).async_get(entity_id)
-        attrs = state.attributes if state is not None else {}
-        capabilities = (entry.capabilities or {}) if entry else {}
-        data = self._c.store.data
-        current = (
-            advisor.EXCLUDED
-            if entity_id in data.excluded
-            else data.retention.get(entity_id, TIER_DEFAULT)
-        )
-        category = entry.entity_category if entry else None
-        return advisor.EntityFacts(
-            entity_id=entity_id,
-            rows=int(info.get("rows", 0)),
-            rows_24h=int(info.get("rows_24h", 0)),
-            attr_len=int(info.get("attr_len", 0)),
-            state_len=int(info.get("state_len", 0)),
-            est_state_bytes=int(info.get("est_state_bytes", info.get("est_bytes", 0))),
-            est_bytes=int(info.get("est_bytes", 0)),
-            stat_rows=int(info.get("stat_rows", 0)),
-            est_attr_bytes=int(info.get("est_attr_bytes", 0)),
-            oldest=info.get("oldest"),
-            newest=info.get("newest"),
-            cut_from=info.get("cut_from"),
-            attr_only=int(info.get("attr_only", 0)),
-            platform=entry.platform if entry else None,
-            unit=attrs.get("unit_of_measurement"),
-            source_type=attrs.get("source_type"),
-            state_class=attrs.get("state_class") or capabilities.get("state_class"),
-            device_class=attrs.get("device_class")
-            or (entry.device_class or entry.original_device_class if entry else None),
-            entity_category=str(category.value if hasattr(category, "value") else category)
-            if category
-            else None,
-            current=current,
-        )
-
     async def async_advice(self) -> dict[str, EntityAdvice]:
         """Recommendation per analysed entity."""
         analysis = self._c.store.data.analysis or {}
@@ -270,11 +231,11 @@ class Advice:
             return {}
         known = self._c.known_entities()
         candidates = {e for e in entities if e in known}
-        usage = await self._c.async_usage(candidates)
+        usage = await self._c.usage.async_get(candidates)
         total = int(sum(i.get("est_bytes", 0) for i in entities.values()))
         keep_days = self._c.rules.standard()
         advice: dict[str, EntityAdvice] = {}
-        all_facts = {e: self.facts(e, entities[e]) for e in candidates}
+        all_facts = {e: self._c.findings.entity_facts(e, entities[e]) for e in candidates}
         # kept longer by a rule on purpose: nothing recommends less for them
         for entity_id, days in self._c.rules.rule_days().items():
             if entity_id in all_facts:
@@ -594,7 +555,7 @@ class Advice:
             entry = ent_reg.async_get(entity_id)
             if entry is None:
                 continue
-            facts = self.facts(entity_id, info)
+            facts = self._c.findings.entity_facts(entity_id, info)
             rule = advisor.base_rule(facts, policy)
             if rule is None:
                 continue
@@ -603,7 +564,7 @@ class Advice:
                 found[entity_id] = facts
         if not found:
             return []
-        usage = await self._c.async_usage(set(found))
+        usage = await self._c.usage.async_get(set(found))
         keep_days = self._c.rules.standard()
         retention: dict[str, str] = {}
         excluded: dict[str, bool] = {}

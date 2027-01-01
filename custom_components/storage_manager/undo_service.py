@@ -307,7 +307,7 @@ class UndoService:
                 size
                 if database.on_server(self._c.hass)
                 else safety.space_needed(
-                    live_bytes=self._c.live_bytes(),
+                    live_bytes=self._c.findings.live_bytes(),
                     delete_bytes=delete_bytes,
                     backup_bytes=size,
                 )
@@ -327,7 +327,9 @@ class UndoService:
         # the undo file is written here; on a database server the deletion
         # itself needs room there, not on this disk
         work = (
-            0 if database.on_server(hass) else safety.work_space(self._c.live_bytes(), delete_bytes)
+            0
+            if database.on_server(hass)
+            else safety.work_space(self._c.findings.live_bytes(), delete_bytes)
         )
         need = work + delete_bytes // 2 + UNDO_SPACE_MARGIN
         if free < need:
@@ -816,7 +818,7 @@ class UndoService:
             data.stats_limits_applied = None
             done["statistics_limits"] = True
         self._c.store.schedule_save()
-        self._c.invalidate_usage()
+        self._c.usage.invalidate()
         return done
 
     async def _async_revert_rest(

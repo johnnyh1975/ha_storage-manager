@@ -437,7 +437,7 @@ async def test_what_cannot_be_archived(hass: HomeAssistant, server: FakeInflux, 
 
 async def test_who_reads_it_keeps_it(hass: HomeAssistant, server: FakeInflux, c) -> None:
     """A dashboard or a helper that needs more days keeps them."""
-    usage = await c.async_usage({POWER, DOOR})
+    usage = await c.usage.async_get({POWER, DOOR})
     fits = c.influx.archive._fits
     used = usage[POWER]
     assert fits(3, None, None) == (None, "unknown")

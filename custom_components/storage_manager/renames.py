@@ -133,7 +133,7 @@ class Renames:
             self._c.store.log("rename_leftover", 0, details)
         if not moved:
             if leftover is not None:
-                self._c.invalidate_usage()
+                self._c.usage.invalidate()
                 await self._c.async_request_refresh()
             return []
         _LOGGER.info("Rules of %s moved to %s: %s", old, new, ", ".join(moved))
@@ -143,7 +143,7 @@ class Renames:
             # for missing packages tells the user, as for any other exclusion
             await self._c.async_sync_package(automatic=True)
         self._c.store.schedule_save()
-        self._c.invalidate_usage()
+        self._c.usage.invalidate()
         await self._c.async_request_refresh()
         return moved
 

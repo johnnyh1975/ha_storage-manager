@@ -8,8 +8,8 @@ from .addons import Sizes
 from .analysis_types import Amount, Obsolete, Progress
 from .database import Engine, Schema
 from .disk import Forecast, Node, Usage
-from .emergency import SystemLog
 from .files import Scan
+from .findings import SystemLog
 from .lean_templates import Copy
 from .purge_watch import PurgeStatus
 from .recorder_settings import RecorderStatus

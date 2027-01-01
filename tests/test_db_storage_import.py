@@ -119,7 +119,7 @@ async def test_the_rules_are_judged_and_only_the_chosen_ones_are_handed_on(
     msg = await _ws(client, {"type": f"{DOMAIN}/overview"})
     assert msg["result"]["db_storage_manager"] is True
     assert msg["result"]["db_storage_imported"] is False
-    with patch.object(coordinator, "async_usage", fake_usage):
+    with patch.object(coordinator.usage, "async_get", fake_usage):
         msg = await _ws(client, {"type": f"{DOMAIN}/db_storage_preview"})
     assert msg["success"], msg
     preview = msg["result"]
@@ -140,7 +140,7 @@ async def test_the_rules_are_judged_and_only_the_chosen_ones_are_handed_on(
     ]
     assert preview["statistics"] == {"stats_months": 12, "energy_months": 24, "own": False}
     with (
-        patch.object(coordinator, "async_usage", fake_usage),
+        patch.object(coordinator.usage, "async_get", fake_usage),
         patch.object(coordinator, "async_apply_recorder_changes") as apply,
         patch.object(coordinator, "async_purge_now") as purge,
     ):
@@ -226,7 +226,7 @@ async def test_a_rule_the_standard_keeps_no_longer_is_left_out(hass: HomeAssista
     coordinator = entry.runtime_data
     with (
         patch.object(coordinator.rules, "standard", return_value=3),
-        patch.object(coordinator, "async_usage", return_value={}),
+        patch.object(coordinator.usage, "async_get", return_value={}),
     ):
         preview = await coordinator.async_db_storage_preview()
     groups = {i["entity_id"]: i["group"] for i in preview["items"]}

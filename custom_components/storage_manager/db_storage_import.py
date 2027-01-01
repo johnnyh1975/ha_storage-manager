@@ -173,7 +173,7 @@ class DbStorageImport:
             for e, days in rules.items()
             if e in known and self._c.rules.tier_of(e) == TIER_DEFAULT and e not in data.excluded
         }
-        usage = await self._c.async_usage(candidates) if candidates else {}
+        usage = await self._c.usage.async_get(candidates) if candidates else {}
         items: list[Rule] = []
         for entity_id, days in sorted(rules.items()):
             tier = tier_for(days)

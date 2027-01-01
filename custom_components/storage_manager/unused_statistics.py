@@ -130,13 +130,13 @@ class UnusedStatistics:
                 continue
             if self._c.hass.states.get(sid) is None or sid not in entities:
                 continue
-            kind = advisor.statistics_noise(self._c.advice.facts(sid, entities[sid]))
+            kind = advisor.statistics_noise(self._c.findings.entity_facts(sid, entities[sid]))
             if kind is not None:
                 candidates[sid] = _unused(sid, info, kind)
         if candidates:
             # an Energy dashboard or a statistics card still shows old hours,
             # also of a disabled meter or a former provider's import
-            usage = await self._c.async_usage(set(candidates))
+            usage = await self._c.usage.async_get(set(candidates))
             found.extend(
                 item
                 for sid, item in candidates.items()

@@ -14,13 +14,13 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any, TypedDict
 
-from homeassistant.const import ATTR_RESTORED, STATE_OFF
-from homeassistant.core import CoreState
+from homeassistant.const import STATE_OFF
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from .analysis_types import Amount
 from .const import USAGE_MAX_AGE
+from .findings import ENERGY
 from .usage import SwitchedOffUser
 
 if TYPE_CHECKING:
@@ -68,7 +68,6 @@ HELPER_PLATFORMS = frozenset(
 EDITORS = {"automation": "automation", "script": "script", "scene": "scene"}
 # the sensors the Energy dashboard makes; the integration forgets one when its
 # source goes from the dashboard, the registry entry stays
-ENERGY = "energy"
 ENERGY_PATH = "/config/entities?domain=energy"
 # who switched it off: a person (directly or with the helper's config entry);
 # entities an integration disables by default are not left-overs
@@ -158,7 +157,7 @@ class SwitchedOff:
         if entry.disabled_by in OFF_BY:
             return entry.modified_at.timestamp()
         if entry.disabled_by is None and entry.platform == ENERGY:
-            if not self.left_over(entry.entity_id):
+            if not self._c.findings.energy_left_over(entry.entity_id):
                 return None
             if entry.entity_id not in seen:
                 seen[entry.entity_id] = now
@@ -176,30 +175,6 @@ class SwitchedOff:
         last = state.attributes.get("last_triggered")
         ran = dt_util.parse_datetime(str(last)) if last else None
         return max(seen[entry.entity_id], ran.timestamp() if ran is not None else 0.0)
-
-    def _energy_ready(self) -> bool:
-        """Home Assistant runs and the energy sensors are set up.
-
-        Before that every one of them still lacks its state.
-        """
-        hass = self._c.hass
-        return hass.state is CoreState.running and f"{ENERGY}.sensor" in hass.config.components
-
-    def left_over(self, entity_id: str) -> bool:
-        """The Energy dashboard no longer makes this sensor.
-
-        Home Assistant writes the "restored" placeholder for a registry entry
-        nothing provides, at the start and when an entity goes at run time.
-        No state at all is something else: a sensor enabled again that only
-        comes back with the next restart.
-        """
-        if not self._energy_ready():
-            return False
-        entry = er.async_get(self._c.hass).async_get(entity_id)
-        if entry is None or entry.platform != ENERGY:
-            return False
-        state = self._c.hass.states.get(entity_id)
-        return state is not None and bool(state.attributes.get(ATTR_RESTORED))
 
     async def async_list(self) -> Listed:
         """The left-overs, with what they cost in the database.
@@ -237,14 +212,14 @@ class SwitchedOff:
         seen = self._c.store.data.seen_off
         # while Home Assistant starts or stops nothing counts as left over:
         # keep when energy sensors were first seen left over until then
-        ready = self._energy_ready()
+        ready = self._c.findings.energy_ready()
         gone = [e for e in seen if e not in found and not self._still_off(e, ready)]
         for entity_id in gone:
             del seen[entity_id]
             self._c.store.schedule_save()
         if not found:
             return {"items": [], "bytes": 0}
-        usage = await self._c.async_usage(set(found))
+        usage = await self._c.usage.async_get(set(found))
         analysis = self._c.store.data.analysis or {}
         entities = analysis.get("entities") or {}
         stats = analysis.get("statistics") or {}
@@ -271,7 +246,7 @@ class SwitchedOff:
             if not ready:
                 # cannot tell yet; an entry deleted meanwhile goes next time
                 return er.async_get(self._c.hass).async_get(entity_id) is not None
-            return self.left_over(entity_id)
+            return self._c.findings.energy_left_over(entity_id)
         state = self._c.hass.states.get(entity_id)
         return state is not None and state.state == STATE_OFF
 

@@ -63,11 +63,11 @@ class BackupThinning:
         """How many local copies the plan would delete now (0 with the rotation off)."""
         if not self._c.options[CONF_BACKUP_ROTATION] or self.paused():
             return 0
-        return sum(1 for p in self._c.backup_plan() if p["action"] == "delete_local")
+        return sum(1 for p in self._c.findings.backup_plan() if p["action"] == "delete_local")
 
     def preview(self, options: dict[str, Any]) -> Preview:
         """What these settings would delete, before anybody agrees to them."""
-        plan = self._c.emergency.backup_plan(options=options)
+        plan = self._c.findings.backup_plan(options=options)
         gone = [p for p in plan if p["action"] == "delete_local"]
         return {
             "count": len(gone),
@@ -91,10 +91,6 @@ class BackupThinning:
         self._c.options_in_place(entry.options)
         await self._c.async_refresh()
         return self.preview({})
-
-    def is_kept(self, backup_id: str) -> bool:
-        """A person keeps this backup: nothing here deletes it."""
-        return backup_id in self._c.store.data.kept_backups
 
     async def async_keep(self, backup_id: str, keep: bool) -> None:
         """Keep one backup for good, or let it follow the plan again.

@@ -395,7 +395,7 @@ class InfluxArchive:
         """Entity -> the days it gets, and why it is not the number asked for."""
         wanted = set(entities)
         own = await self._async_own()
-        usage = await self._c.async_usage(wanted)
+        usage = await self._c.usage.async_get(wanted)
         return {e: self._fits(days, own.get(e), usage.get(e)) for e in wanted}
 
     async def _async_own(self) -> dict[str, int]:
@@ -725,7 +725,7 @@ class InfluxArchive:
         plan, stays = await self._async_plan(days)
         infos = (self._c.store.data.analysis or {}).get("entities") or {}
         frees = {e: estimate.freed_bytes(infos.get(e) or {}, kept) for e, kept in plan.items()}
-        usage = await self._c.async_usage(set(plan))
+        usage = await self._c.usage.async_get(set(plan))
         longer = await self._async_longer()
         lasting = await database.async_first_hours(self._c.hass, sorted(plan))
         planned = undo.AVAILABLE and bool(self._c.options[CONF_TARGETED_BACKUP])
@@ -875,7 +875,7 @@ class InfluxArchive:
             details={"days": min(by_days)},
             revert={"retention": {e: [before[e], str(kept)] for e, kept in good.items()}},
         )
-        self._c.invalidate_usage()
+        self._c.usage.invalidate()
         self._c.invalidate("files")
         if done["blocked"]:
             last["error"] = "blocked"

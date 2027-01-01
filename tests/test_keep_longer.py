@@ -922,7 +922,7 @@ async def test_cleanup_leaves_what_is_kept_on_purpose(hass: HomeAssistant) -> No
     }
     coordinator.store.data.retention = {"sensor.kept": "365"}
     coordinator.store.data.stats_forever = ["sensor.meter"]
-    found = coordinator.orphans()
+    found = coordinator.findings.orphans()
     assert found["entities"] == ["sensor.gone"]
     assert found["statistics"] == ["sensor.gone"]
 
