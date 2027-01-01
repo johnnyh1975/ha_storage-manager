@@ -510,39 +510,51 @@ class _CachedSizes(TypedDict):
     at: float
 
 
-def _analyze(
-    hass: HomeAssistant,
-    dialect: str,
-    keep_days: int = 10,
-    control: AnalysisControl | None = None,
-    cached_sizes: _CachedSizes | None = None,
-) -> Analysis:
-    """Run the analysis in chunks (blocking, recorder executor)."""
-    control = control or AnalysisControl()
-    started = time.monotonic()
-    now = time.time()
-    since = now - 86400
-    cutoff = now - keep_days * 86400
+class _Counts:
+    """What the chunks of an analysis add up: rows, lengths and ages by their ids."""
 
-    by_meta: dict[int, EntityInfo] = {}
-    obsolete = {"states": 0, "events": 0}
-    oldest_row: float | None = None
+    def __init__(self, now: float, keep_days: int) -> None:
+        self._since = now - 86400
+        self._cutoff = now - keep_days * 86400
+        self._import_delays = _import_delays(keep_days)
+        self._find_imports = text(Q_IMPORTED.format(where="id >= :lo AND id < :hi"))
+        self.by_meta: dict[int, EntityInfo] = {}
+        # due to be purged
+        self.old_states = 0
+        self.old_events = 0
+        # the oldest state or event, whether it is due or not
+        self.oldest: float | None = None
+        # attribute rows more than one entity uses, and those no state uses
+        self.shared_rows = 0
+        self.loose_rows = 0
+        self.loose_len = 0
+        self.stat_rows: dict[int, int] = {}
+        self.stat_last: dict[int, float] = {}
+        self.imported: set[int] = set()
+        self.event_rows: dict[int | None, int] = {}
 
-    def look_at(oldest: float | None) -> None:
-        nonlocal oldest_row
-        if oldest is not None and (oldest_row is None or oldest < oldest_row):
-            oldest_row = float(oldest)
+    def read(self, hass: HomeAssistant, control: AnalysisControl) -> None:
+        """Go through all tables."""
+        _chunks(hass, control, "states", self._states)
+        _chunks(hass, control, "state_attributes", self._attributes)
+        _chunks(hass, control, "statistics", self._long_term)
+        _chunks(hass, control, "statistics_short_term", self._statistics("statistics_short_term"))
+        _chunks(hass, control, "events", self._events)
 
-    def states_chunk(session: Session, low: int, high: int) -> None:
-        params = {"since": since, "cutoff": cutoff, "lo": low, "hi": high}
+    def _look_at(self, oldest: float | None) -> None:
+        if oldest is not None and (self.oldest is None or oldest < self.oldest):
+            self.oldest = float(oldest)
+
+    def _states(self, session: Session, low: int, high: int) -> None:
+        params = {"since": self._since, "cutoff": self._cutoff, "lo": low, "hi": high}
         for meta, cnt, cnt24, state_len, oldest, newest, attr_only, old in session.execute(
             Q_STATES_CHUNK, params
         ):
-            obsolete["states"] += int(old or 0)
-            look_at(oldest)
+            self.old_states += int(old or 0)
+            self._look_at(oldest)
             if meta is None:
                 continue
-            info = by_meta.setdefault(int(meta), _blank())
+            info = self.by_meta.setdefault(int(meta), _blank())
             info["rows"] += int(cnt or 0)
             info["rows_24h"] += int(cnt24 or 0)
             info["state_len"] += int(state_len or 0)
@@ -552,9 +564,8 @@ def _analyze(
             if newest is not None and (info["newest"] is None or newest > info["newest"]):
                 info["newest"] = float(newest)
 
-    attr_totals = {"shared_rows": 0, "loose_rows": 0, "loose_len": 0}
-
-    def attrs_chunk(session: Session, low: int, high: int) -> None:
+    def _attributes(self, session: Session, low: int, high: int) -> None:
+        """An attribute row several entities use counts for each with its share."""
         params = {"lo": low, "hi": high}
         owners: dict[int, list[int]] = {}
         lengths: dict[int, int] = {}
@@ -565,174 +576,235 @@ def _analyze(
             lengths[int(attributes_id)] = int(length or 0)
         for attributes_id, metas in owners.items():
             if len(metas) > 1:
-                attr_totals["shared_rows"] += 1
+                self.shared_rows += 1
             share = lengths[attributes_id] / len(metas)
             for meta in metas:
-                by_meta.setdefault(meta, _blank())["attr_len"] += share
+                self.by_meta.setdefault(meta, _blank())["attr_len"] += share
         loose_rows, loose_len = session.execute(Q_LOOSE_ATTRS_CHUNK, params).one()
-        attr_totals["loose_rows"] += int(loose_rows or 0)
-        attr_totals["loose_len"] += int(loose_len or 0)
+        self.loose_rows += int(loose_rows or 0)
+        self.loose_len += int(loose_len or 0)
 
-    stat_rows: dict[int, int] = {}
-    stat_last: dict[int, float] = {}
-
-    def stats_chunk(table: str) -> Callable[[Session, int, int], None]:
+    def _statistics(self, table: str) -> Callable[[Session, int, int], None]:
         query = text(Q_STATS_CHUNK.format(table=table))
 
         def run(session: Session, low: int, high: int) -> None:
             for meta, cnt, last in session.execute(query, {"lo": low, "hi": high}):
-                stat_rows[int(meta)] = stat_rows.get(int(meta), 0) + int(cnt or 0)
+                key = int(meta)
+                self.stat_rows[key] = self.stat_rows.get(key, 0) + int(cnt or 0)
                 if last is not None:
-                    stat_last[int(meta)] = max(stat_last.get(int(meta), 0.0), float(last))
+                    self.stat_last[key] = max(self.stat_last.get(key, 0.0), float(last))
 
         return run
 
-    import_rows: set[int] = set()
-    find_imports = text(Q_IMPORTED.format(where="id >= :lo AND id < :hi"))
+    def _long_term(self, session: Session, low: int, high: int) -> None:
+        self._statistics("statistics")(session, low, high)
+        params = {"lo": low, "hi": high, **self._import_delays}
+        self.imported.update(int(m) for (m,) in session.execute(self._find_imports, params))
 
-    def long_term_chunk(session: Session, low: int, high: int) -> None:
-        stats_chunk("statistics")(session, low, high)
-        params = {"lo": low, "hi": high, **_import_delays(keep_days)}
-        import_rows.update(int(m) for (m,) in session.execute(find_imports, params))
-
-    event_rows: dict[int | None, int] = {}
-
-    def events_chunk(session: Session, low: int, high: int) -> None:
-        params = {"cutoff": cutoff, "lo": low, "hi": high}
+    def _events(self, session: Session, low: int, high: int) -> None:
+        params = {"cutoff": self._cutoff, "lo": low, "hi": high}
         for type_id, cnt, old, oldest in session.execute(Q_EVENTS_CHUNK, params):
             key = int(type_id) if type_id is not None else None
-            event_rows[key] = event_rows.get(key, 0) + int(cnt or 0)
-            obsolete["events"] += int(old or 0)
-            look_at(oldest)
+            self.event_rows[key] = self.event_rows.get(key, 0) + int(cnt or 0)
+            self.old_events += int(old or 0)
+            self._look_at(oldest)
 
-    _chunks(hass, control, "states", states_chunk)
-    _chunks(hass, control, "state_attributes", attrs_chunk)
-    _chunks(hass, control, "statistics", long_term_chunk)
-    _chunks(hass, control, "statistics_short_term", stats_chunk("statistics_short_term"))
-    _chunks(hass, control, "events", events_chunk)
-    if control.stop.is_set():
-        raise AnalysisCancelled("Analysis stopped")
-
-    with session_scope(hass=hass, read_only=True) as session:
-        meta_names = {
+    def entities(self, session: Session) -> dict[str, EntityInfo]:
+        """The states by entity; rows whose entity is not known are left out."""
+        names = {
             int(m): str(e)
             for m, e in session.execute(text("SELECT metadata_id, entity_id FROM states_meta"))
         }
-        stat_meta = {
+        entities: dict[str, EntityInfo] = {}
+        for meta, info in self.by_meta.items():
+            entity_id = names.get(meta)
+            if entity_id is None:
+                continue
+            info["attr_len"] = int(info["attr_len"])
+            entities[entity_id] = info
+        return entities
+
+    def statistics(self, session: Session) -> dict[str, StatisticInfo]:
+        """The statistics by their id, both tables together."""
+        metas = {
             int(i): (str(sid), str(source), bool(name))
             for i, sid, source, name in session.execute(
                 text("SELECT id, statistic_id, source, name FROM statistics_meta")
             )
         }
-        type_names = {
+        statistics: dict[str, StatisticInfo] = {}
+        for meta, cnt in self.stat_rows.items():
+            known = metas.get(meta)
+            if known is None:
+                continue
+            statistic_id, source, named = known
+            item = statistics.setdefault(statistic_id, {"source": source, "rows": 0, "last": None})
+            item["rows"] += cnt
+            if named or meta in self.imported:
+                # a sensor's statistic never has a name, nor hours written together
+                item["imported"] = True
+            if meta in self.stat_last:
+                item["last"] = max(item["last"] or 0.0, self.stat_last[meta])
+        return statistics
+
+    def events(self, session: Session) -> list[EventInfo]:
+        """The event types, the one with the most rows first."""
+        names = {
             int(i): str(name)
             for i, name in session.execute(
                 text("SELECT event_type_id, event_type FROM event_types")
             )
         }
-        fresh = (
-            cached_sizes is not None
-            and dialect == "sqlite"
-            and time.time() - cached_sizes["at"] < TABLE_SIZES_MAX_AGE
-        )
-        size_errors: list[str] = []
-        if fresh and cached_sizes is not None:
-            table_sizes = dict(cached_sizes["sizes"])
-            sizes_at = cached_sizes["at"]
-        else:
-            table_sizes = _table_sizes(session, dialect, size_errors)
-            sizes_at = time.time()
-        freelist_bytes = None
-        live_bytes = None
-        if dialect == "sqlite":
-            try:
-                page_size = int(session.execute(text("PRAGMA page_size")).scalar() or 0)
-                free_pages = int(session.execute(text("PRAGMA freelist_count")).scalar() or 0)
-                pages = int(session.execute(text("PRAGMA page_count")).scalar() or 0)
-                freelist_bytes = page_size * free_pages
-                live_bytes = page_size * max(pages - free_pages, 0)
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.debug("PRAGMA freelist_count failed: %s", err)
+        counted: dict[str, int] = {}
+        for key, cnt in self.event_rows.items():
+            name = names.get(key, "unknown") if key is not None else "unknown"
+            counted[name] = counted.get(name, 0) + cnt
+        return [
+            {"event_type": name, "rows": cnt}
+            for name, cnt in sorted(counted.items(), key=lambda item: item[1], reverse=True)
+        ]
 
-    entities: dict[str, EntityInfo] = {}
-    for meta, info in by_meta.items():
-        entity_id = meta_names.get(meta)
-        if entity_id is None:
-            continue
-        info["attr_len"] = int(info["attr_len"])
-        entities[entity_id] = info
 
-    statistics: dict[str, StatisticInfo] = {}
-    for meta, cnt in stat_rows.items():
-        known = stat_meta.get(meta)
-        if known is None:
-            continue
-        statistic_id, source, named = known
-        item = statistics.setdefault(statistic_id, {"source": source, "rows": 0, "last": None})
-        item["rows"] += cnt
-        if named or meta in import_rows:
-            # a sensor's statistic never has a name, nor hours written together
-            item["imported"] = True
-        if meta in stat_last:
-            item["last"] = max(item["last"] or 0.0, stat_last[meta])
+@dataclass
+class _Measured:
+    """The sizes the database tells."""
 
-    counted: dict[str, int] = {}
-    for key, cnt in event_rows.items():
-        name = type_names.get(key, "unknown") if key is not None else "unknown"
-        counted[name] = counted.get(name, 0) + cnt
-    events: list[EventInfo] = [
-        {"event_type": name, "rows": cnt}
-        for name, cnt in sorted(counted.items(), key=lambda item: item[1], reverse=True)
-    ]
+    tables: dict[str, int]
+    at: float
+    errors: list[str]
+    # only SQLite: bytes of free pages, and of those in use
+    free: int | None = None
+    live: int | None = None
 
-    total_rows = sum(e["rows"] for e in entities.values())
-    total_attr_len = sum(e["attr_len"] for e in entities.values()) + attr_totals["loose_len"]
-    total_stat_rows = sum(s["rows"] for s in statistics.values())
-    total_event_rows = sum(e["rows"] for e in events)
 
-    # Calibrate byte estimates with real table sizes when available
-    states_bytes = table_sizes.get("states", 0) + table_sizes.get("states_meta", 0)
-    state_row = states_bytes / total_rows if states_bytes and total_rows else DEFAULT_STATE_ROW
-    attr_table = table_sizes.get("state_attributes", 0)
-    attr_factor = (
-        attr_table / total_attr_len if attr_table and total_attr_len else DEFAULT_ATTR_FACTOR
+def _measure(session: Session, dialect: str, cached: _CachedSizes | None) -> _Measured:
+    """Read the table sizes, or take those of the analysis before (slow on SQLite)."""
+    if (
+        cached is not None
+        and dialect == "sqlite"
+        and time.time() - cached["at"] < TABLE_SIZES_MAX_AGE
+    ):
+        sizes = _Measured(dict(cached["sizes"]), cached["at"], [])
+    else:
+        errors: list[str] = []
+        tables = _table_sizes(session, dialect, errors)
+        sizes = _Measured(tables, time.time(), errors)
+    if dialect == "sqlite":
+        try:
+            page_size = int(session.execute(text("PRAGMA page_size")).scalar() or 0)
+            free_pages = int(session.execute(text("PRAGMA freelist_count")).scalar() or 0)
+            pages = int(session.execute(text("PRAGMA page_count")).scalar() or 0)
+            sizes.free = page_size * free_pages
+            sizes.live = page_size * max(pages - free_pages, 0)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("PRAGMA freelist_count failed: %s", err)
+    return sizes
+
+
+@dataclass
+class _Totals:
+    """All rows of a kind, and the length of all attributes."""
+
+    states: int
+    attr_len: float
+    statistics: int
+    events: int
+
+
+@dataclass
+class _RowSizes:
+    """What a row takes on average, in bytes."""
+
+    state: float
+    # bytes per character
+    attr: float
+    statistic: float
+    event: float
+    # made to fit the bytes in use in the file
+    scaled: bool = False
+
+
+def _row_sizes(measured: _Measured, total: _Totals) -> _RowSizes:
+    """Calibrate the byte estimates with real table sizes when available."""
+    tables = measured.tables
+    states = tables.get("states", 0) + tables.get("states_meta", 0)
+    attrs = tables.get("state_attributes", 0)
+    stats = tables.get("statistics", 0) + tables.get("statistics_short_term", 0)
+    events = tables.get("events", 0) + tables.get("event_data", 0)
+    size = _RowSizes(
+        state=states / total.states if states and total.states else DEFAULT_STATE_ROW,
+        attr=attrs / total.attr_len if attrs and total.attr_len else DEFAULT_ATTR_FACTOR,
+        statistic=stats / total.statistics if stats and total.statistics else DEFAULT_STAT_ROW,
+        event=events / max(total.events, 1) if tables else DEFAULT_STATE_ROW,
     )
-    stat_bytes = table_sizes.get("statistics", 0) + table_sizes.get("statistics_short_term", 0)
-    stat_row = stat_bytes / total_stat_rows if stat_bytes and total_stat_rows else DEFAULT_STAT_ROW
-    event_bytes = table_sizes.get("events", 0) + table_sizes.get("event_data", 0)
-    event_row = event_bytes / max(total_event_rows, 1) if table_sizes else DEFAULT_STATE_ROW
-
     # Without per-table sizes (SQLite built without dbstat) the default row
     # sizes are far off. Scale them so that everything together matches the
     # bytes in use in the file; the split between tables stays an estimate.
-    scaled = False
-    if not table_sizes and live_bytes:
+    if not tables and measured.live:
         raw = (
-            total_rows * state_row
-            + total_attr_len * attr_factor
-            + total_stat_rows * stat_row
-            + total_event_rows * event_row
+            total.states * size.state
+            + total.attr_len * size.attr
+            + total.statistics * size.statistic
+            + total.events * size.event
         )
         if raw > 0:
-            factor = live_bytes / raw
-            state_row *= factor
-            attr_factor *= factor
-            stat_row *= factor
-            event_row *= factor
-            scaled = True
+            factor = measured.live / raw
+            size.state *= factor
+            size.attr *= factor
+            size.statistic *= factor
+            size.event *= factor
+            size.scaled = True
+    return size
 
+
+def _estimate(
+    size: _RowSizes,
+    entities: dict[str, EntityInfo],
+    statistics: dict[str, StatisticInfo],
+    events: list[EventInfo],
+) -> None:
+    """Write into each part what it takes."""
     for item in statistics.values():
-        item["est_bytes"] = int(item["rows"] * stat_row)
+        item["est_bytes"] = int(item["rows"] * size.statistic)
     for event in events:
-        event["est_bytes"] = int(event["rows"] * event_row)
-
+        event["est_bytes"] = int(event["rows"] * size.event)
     for entity_id, info in entities.items():
         stat = statistics.get(entity_id)
         info["stat_rows"] = stat["rows"] if stat else 0
-        info["est_attr_bytes"] = int(info["attr_len"] * attr_factor)
-        info["est_state_bytes"] = int(info["rows"] * state_row) + info["est_attr_bytes"]
-        info["est_bytes"] = info["est_state_bytes"] + int(info["stat_rows"] * stat_row)
+        info["est_attr_bytes"] = int(info["attr_len"] * size.attr)
+        info["est_state_bytes"] = int(info["rows"] * size.state) + info["est_attr_bytes"]
+        info["est_bytes"] = info["est_state_bytes"] + int(info["stat_rows"] * size.statistic)
 
+
+def _analyze(
+    hass: HomeAssistant,
+    dialect: str,
+    keep_days: int = 10,
+    control: AnalysisControl | None = None,
+    cached_sizes: _CachedSizes | None = None,
+) -> Analysis:
+    """Run the analysis in chunks (blocking, recorder executor)."""
+    control = control or AnalysisControl()
+    started = time.monotonic()
+    counts = _Counts(time.time(), keep_days)
+    counts.read(hass, control)
+    if control.stop.is_set():
+        raise AnalysisCancelled("Analysis stopped")
+
+    with session_scope(hass=hass, read_only=True) as session:
+        entities = counts.entities(session)
+        statistics = counts.statistics(session)
+        events = counts.events(session)
+        measured = _measure(session, dialect, cached_sizes)
+
+    total = _Totals(
+        states=sum(e["rows"] for e in entities.values()),
+        attr_len=sum(e["attr_len"] for e in entities.values()) + counts.loose_len,
+        statistics=sum(s["rows"] for s in statistics.values()),
+        events=sum(e["rows"] for e in events),
+    )
+    size = _row_sizes(measured, total)
+    _estimate(size, entities, statistics, events)
     return {
         "generated_at": time.time(),
         "duration_s": round(time.monotonic() - started, 2),
@@ -740,28 +812,27 @@ def _analyze(
         "entities": entities,
         "statistics": statistics,
         "events": events[:TOP_EVENTS],
-        "table_sizes": table_sizes,
-        "table_sizes_at": sizes_at,
-        "freelist_bytes": freelist_bytes,
+        "table_sizes": measured.tables,
+        "table_sizes_at": measured.at,
+        "freelist_bytes": measured.free,
         "obsolete": {
-            "states": obsolete["states"],
-            "events": obsolete["events"],
-            "bytes": int(obsolete["states"] * state_row + obsolete["events"] * event_row),
+            "states": counts.old_states,
+            "events": counts.old_events,
+            "bytes": int(counts.old_states * size.state + counts.old_events * size.event),
             "keep_days": keep_days,
-            # the oldest state or event, whether it is due or not
-            "oldest": oldest_row,
+            "oldest": counts.oldest,
         },
         "totals": {
-            "state_rows": total_rows,
-            "statistic_rows": total_stat_rows,
-            "event_rows": total_event_rows,
-            "calibrated": bool(table_sizes),
-            "estimated_sizes": dialect in ESTIMATED_SIZES or not table_sizes,
-            "scaled_to_file": scaled,
-            "table_sizes_error": size_errors[-1] if size_errors else None,
-            "shared_attribute_rows": attr_totals["shared_rows"],
-            "loose_attribute_rows": attr_totals["loose_rows"],
-            "loose_attribute_bytes": int(attr_totals["loose_len"] * attr_factor),
+            "state_rows": total.states,
+            "statistic_rows": total.statistics,
+            "event_rows": total.events,
+            "calibrated": bool(measured.tables),
+            "estimated_sizes": dialect in ESTIMATED_SIZES or not measured.tables,
+            "scaled_to_file": size.scaled,
+            "table_sizes_error": measured.errors[-1] if measured.errors else None,
+            "shared_attribute_rows": counts.shared_rows,
+            "loose_attribute_rows": counts.loose_rows,
+            "loose_attribute_bytes": int(counts.loose_len * size.attr),
         },
     }
 
