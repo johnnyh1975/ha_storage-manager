@@ -129,7 +129,7 @@ InfluxDB has steps of its own in `influx_keep.py`: a preview, an Undo file and a
 
 ### Without a person
 
-These runs start by the clock (`__init__.py`). Each deletes only what a person set up before, and names it in the activity. One that deletes in the recorder database waits while that is damaged.
+These runs start by the clock (`timed_runs.py`). Each deletes only what a person set up before, and names it in the activity. One that deletes in the recorder database waits while that is damaged.
 
 | When | Run | When the database is damaged | In the activity |
 |---|---|---|---|
