@@ -34,7 +34,7 @@ export const SmallBackups = (Base) =>
     /** Opens the dialog with what the backup app is set to now, not a minute ago. */
     async _editSmall() {
       const before = this._small;
-      this._working = "small";
+      this._state.begin("small");
       try {
         this._small = await this._ws("small_backups", { fresh: true });
         // the check on the page says the same as the dialog
@@ -42,7 +42,7 @@ export const SmallBackups = (Base) =>
       } catch {
         // the dialog opens with what is known; saving asks the app again
       } finally {
-        this._working = null;
+        this._state.end();
       }
       if (this._small && !this._dialog) this._smallDialog();
     }
@@ -72,13 +72,13 @@ export const SmallBackups = (Base) =>
       const wait = (d) => (d.agents.length && !unsafe(d) && ask(d) && !d.accept_counted ? t("small_counted_below") : undefined);
       const set = (change) => {
         this._smallDraft = { ...this._smallDraft, ...change };
-        this._dialog = { ...this._dialog, disabled: blocked(this._smallDraft), wait: wait(this._smallDraft) };
+        this._state.change({ disabled: blocked(this._smallDraft), wait: wait(this._smallDraft) });
       };
       const select = (key, values, label) => html`<label class="small-field"><span>${label}</span>
         <select .value=${String(this._smallDraft[key])} @change=${(e) => set({ [key]: Number(e.target.value) })}>
           ${[...new Set([...values, this._smallDraft[key]])].sort((a, b) => a - b).map((n) => html`<option value=${n} ?selected=${n === this._smallDraft[key]}>${t(`small_${key}_n`, { n })}</option>`)}
         </select></label>`;
-      this._dialog = {
+      this._state.ask({
         title: t("small_title"),
         body: () => {
           const d = this._smallDraft;
@@ -112,7 +112,7 @@ export const SmallBackups = (Base) =>
                 <span>${p.gone ? t("small_place_gone", { name: this._setupAgentName(p) }) : this._setupAgentName(p)}</span></label>`)}
             </fieldset>`}
             ${unsafe(d) ? html`<p class="warn-text">${t("small_readable")}</p>
-              <button class="btn" @click=${() => { this._dialog = undefined; this._navigate("/config/backup"); }}>${t("setup_open")}</button>` : nothing}
+              <button class="btn" @click=${() => { this._state.close(); this._navigate("/config/backup"); }}>${t("setup_open")}</button>` : nothing}
             ${counted(d)
               ? html`<p class="warn-text">${t(!s.counted_by.slug ? "small_apps_unknown" : `check_small_counted_warning${s.counted_by.read ? "" : "_unread"}`)}</p>
                 ${ask(d)
@@ -120,7 +120,7 @@ export const SmallBackups = (Base) =>
                       <span>${t("small_counted_yes")}</span></label>`
                   : nothing}
                 ${s.counted_by.slug
-                  ? html`<button class="btn" @click=${() => { this._dialog = undefined; this._navigate(`/config/app/${s.counted_by.slug}/config`); }}>${t("app_open_settings")}</button>`
+                  ? html`<button class="btn" @click=${() => { this._state.close(); this._navigate(`/config/app/${s.counted_by.slug}/config`); }}>${t("app_open_settings")}</button>`
                   : nothing}`
               : nothing}
             ${goes.map(([id, n]) => html`<p class="small small-goes"><b>${t("small_goes_at", { n, place: this._setupAgentName(places.find((p) => p.id === id) || { id }) })}</b></p>`)}
@@ -129,7 +129,7 @@ export const SmallBackups = (Base) =>
               ? html`<div class="dialog-links">
                   <button class="btn" ?disabled=${blocked(d)} @click=${async () => {
                     // with what the dialog shows now, not with what was saved before
-                    this._dialog = undefined;
+                    this._state.close();
                     if (await this._setSmall({ on: true, ...this._smallDraft }, null)) await this._runSmall();
                   }}>${t("small_run")}</button>
                   <button class="btn" @click=${() => this._stopSmall()}>${t("small_disable")}</button></div>`
@@ -142,11 +142,11 @@ export const SmallBackups = (Base) =>
           const first = !s.on;
           if ((await this._setSmall({ on: true, ...this._smallDraft }, first ? null : "small_saved")) && first) await this._runSmall();
         },
-      };
+      });
     }
 
     async _setSmall(changes, done) {
-      this._working = "small";
+      this._state.begin("small");
       try {
         this._small = await this._ws("small_backups_set", changes);
         if (done) this._showToast(this.t(done));
@@ -155,13 +155,13 @@ export const SmallBackups = (Base) =>
         this._showToast(this._errorText(err));
         return false;
       } finally {
-        this._working = null;
+        this._state.end();
         this._loadHealth();
       }
     }
 
     async _runSmall() {
-      this._working = "small";
+      this._state.begin("small");
       this._showToast(this.t("small_running"));
       let failed = null;
       try {
@@ -170,7 +170,7 @@ export const SmallBackups = (Base) =>
         failed = err;
         await this._loadSmall();
       } finally {
-        this._working = null;
+        this._state.end();
       }
       const s = this._small;
       this._showToast(s?.error ? this._smallReason(s.error, s.detail) : failed ? this._errorText(failed) : this.t("small_done", { bytes: bytes(s.size, this.lang) }));
@@ -179,11 +179,11 @@ export const SmallBackups = (Base) =>
 
     _stopSmall() {
       const t = this.t;
-      this._dialog = {
+      this._state.ask({
         title: t("small_disable"),
         body: html`<p>${t("small_disable_text")}</p>`,
         confirm: t("small_disable"),
         action: () => this._setSmall({ on: false }, "small_disabled"),
-      };
+      });
     }
   };

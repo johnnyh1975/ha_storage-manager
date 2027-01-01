@@ -216,8 +216,8 @@ export const BackupPlan = (Base) =>
       const t = this.t;
       const s = this._retention;
       const free = s.agents.filter((a) => !s.used.includes(a.id));
-      const go = (action) => () => { this._dialog = undefined; action(); };
-      this._dialog = {
+      const go = (action) => () => { this._state.close(); action(); };
+      this._state.ask({
         title: t(s.recurrence === "daily" ? "plan_daily" : "plan_custom"),
         body: html`<p class="small">${t("ret_text")}</p>
           <ul class="places">${s.used.map((id) => html`<li>
@@ -228,7 +228,7 @@ export const BackupPlan = (Base) =>
             <button class="btn" @click=${go(() => this._navigate(SETTINGS))}>${t("plan_in_ha")}</button>
           </div>`,
         info: true,
-      };
+      });
     }
 
     // ---------------------------------------------------------- thinning
@@ -250,8 +250,8 @@ export const BackupPlan = (Base) =>
       const stop = () => (this._thinOn ? !valid() || !this._thinShown : !on);
       const ready = () => {
         if (!this._dialog?.thin) return;
-        this._dialog = { ...this._dialog, disabled: stop() || (asks() && !this._yes), wait: !stop() && asks() ? t("copy_yes_wait") : undefined,
-          danger: asks(), confirm: t(this._thinOn && (!on || paused) ? "small_enable" : "settings_save") };
+        this._state.change({ disabled: stop() || (asks() && !this._yes), wait: !stop() && asks() ? t("copy_yes_wait") : undefined,
+          danger: asks(), confirm: t(this._thinOn && (!on || paused) ? "small_enable" : "settings_save") });
       };
       const look = async () => {
         const asked = this._thinDraft;
@@ -273,18 +273,18 @@ export const BackupPlan = (Base) =>
         <input type="number" inputmode="numeric" min=${limits[key][0]} max=${limits[key][1]} .value=${String(this._thinDraft[key])}
           @input=${(e) => set({ [key]: e.target.value === "" ? NaN : Number(e.target.value) })} /></label>`;
       const save = async (turnOn) => {
-        this._working = "thinning";
+        this._state.begin("thinning");
         try {
           await this._ws("thinning_set", turnOn ? { on: true, ...this._thinDraft } : { on: false });
           this._showToast(t(turnOn ? "small_saved" : "plan_thin_stopped"));
         } catch (err) {
           this._showToast(this._errorText(err));
         } finally {
-          this._working = null;
+          this._state.end();
         }
         await Promise.all([this._loadOverview(), this._loadBackups(), this._loadHealth(true)]);
       };
-      this._dialog = {
+      this._state.ask({
         thin: true,
         title: t("plan_thin"),
         body: () => {
@@ -317,7 +317,7 @@ export const BackupPlan = (Base) =>
         disabled: true,
         stop,
         action: () => save(this._thinOn),
-      };
+      });
       look();
     }
   };

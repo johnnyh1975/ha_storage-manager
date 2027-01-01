@@ -77,13 +77,13 @@ export const InfluxRefused = (Base) =>
 
     _refusedHelp(row) {
       const t = this.t;
-      this._dialog = {
+      this._state.ask({
         title: t("influx_refused_help"),
         body: row.reason === "limit"
           ? html`<p>${t("influx_refused_help_limit")}</p>`
           : html`<p>${t("influx_refused_help_why", { name: row.name })}</p><p>${t("influx_refused_help_do")}</p>`,
         info: true,
-      };
+      });
     }
 
     async _refusedLeave(attribute, out) {

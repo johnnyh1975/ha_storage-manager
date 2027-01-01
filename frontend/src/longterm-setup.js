@@ -184,7 +184,7 @@ export const LongtermSetup = (Base) =>
     async _setupNext(offers) {
       const sign = offers.filter((o) => o.sign);
       if (!sign.length) return this._setupGo(offers);
-      this._working = "setup";
+      this._state.begin("setup");
       const answers = await Promise.all(
         sign.map(async ({ kind, way, url, app }) => {
           const d = this._su[kind];
@@ -199,7 +199,7 @@ export const LongtermSetup = (Base) =>
           }
         })
       );
-      this._working = null;
+      this._state.end();
       this._su.sign = answers.every(Boolean);
       this.requestUpdate();
       if (this._su.sign) await this._setupFirstField();
@@ -298,7 +298,7 @@ export const LongtermSetup = (Base) =>
     }
 
     async _setupSend(influx, grafana, signed = false) {
-      this._working = "setup";
+      this._state.begin("setup");
       const { copy } = this._su;
       const words = Object.fromEntries(WORDS.map((w) => [w, this.t(`graf_w_${w}`)]));
       const charts = grafana && { ...grafana, words };
@@ -322,7 +322,7 @@ export const LongtermSetup = (Base) =>
           this._su[at].error = denied && this._setupAsks(at) === "password" ? this.t("setup_wrong") : this._errorText(err);
         } else this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
 

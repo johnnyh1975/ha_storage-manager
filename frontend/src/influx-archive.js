@@ -81,7 +81,7 @@ export const InfluxArchive = (Base) =>
     }
 
     async _archiveSwitch(names, on, final = false) {
-      this._working = "archive";
+      this._state.begin("archive");
       try {
         let status;
         for (let i = 0; i < names.length; i += AT_ONCE) status = await this._ws("influx_archive_switch", { names: names.slice(i, i + AT_ONCE), on, ...(final && { final }) });
@@ -93,7 +93,7 @@ export const InfluxArchive = (Base) =>
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
       await this._loadArchive();
     }
@@ -129,7 +129,7 @@ export const InfluxArchive = (Base) =>
           action: async () => { await this._archiveSwitch([id], false, true); await then?.(); },
           lines: () => this._line("mdi:history", t("arch_loses", { n: days }), size ? bytes(size, this.lang) : ""),
         });
-      } else if (row?.short) this._dialog = { title: t("arch_off_title"), body: about, confirm: t("arch_off"), action: () => this._archiveSwitch([id], false) };
+      } else if (row?.short) this._state.ask({ title: t("arch_off_title"), body: about, confirm: t("arch_off"), action: () => this._archiveSwitch([id], false) });
       else this._archiveSwitch([id], false);
     }
 
@@ -139,10 +139,10 @@ export const InfluxArchive = (Base) =>
      */
     _archiveRed({ title, about = nothing, confirm, action, lines }) {
       this._yes = false;
-      this._dialog = {
+      this._state.ask({
         title, confirm, action, danger: true, disabled: true, wait: this.t("copy_yes_wait"),
         body: () => html`${about}${this._gonePart(this.t("copy_later_title"), lines())}`,
-      };
+      });
     }
 
     // ------------------------------------------------------------ section
@@ -359,7 +359,7 @@ export const InfluxArchive = (Base) =>
     // ------------------------------------------- shorter in Home Assistant
 
     async _archiveLookFirst(days, longer) {
-      this._working = "archive";
+      this._state.begin("archive");
       /** @type {any} */
       let p;
       try {
@@ -368,7 +368,7 @@ export const InfluxArchive = (Base) =>
         this._showToast(this._errorText(err));
         return;
       } finally {
-        this._working = null;
+        this._state.end();
       }
       if (p.entities && longer) await this._archiveCut(p, true);
       else if (p.entities) this._archiveAsk(p);
@@ -376,7 +376,7 @@ export const InfluxArchive = (Base) =>
     }
 
     async _archiveCut(p, longer = false) {
-      this._working = "archive";
+      this._state.begin("archive");
       const before = this._influx.archive.last?.at;
       try {
         const status = await this._ws("influx_archive_shorten", { days: p.days, expect: p.plan });
@@ -386,7 +386,7 @@ export const InfluxArchive = (Base) =>
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
       await this._loadArchive();
       this._loadOverview();
@@ -405,7 +405,7 @@ export const InfluxArchive = (Base) =>
       // with an undo file the first deletion comes back; anything else is for good at once
       const back = p.safety.backup.action === "undo";
       this._yes = false;
-      this._dialog = {
+      this._state.ask({
         title: t("arch_ask", { days: t("days", { n: p.days }) }),
         danger: true,
         typed: p.entities >= TYPED_FROM ? p.entities : 0,
@@ -438,7 +438,7 @@ export const InfluxArchive = (Base) =>
             ${stays.map(([why, ids]) => this._line("mdi:shield-check-outline", `${t("arch_stay")} ${this._archiveReason(why)}`, n(ids.length), names(ids)))}</ul></div>
           <p class="muted small">${t("arch_own_time")}</p>
           ${this._checksFold(p.safety)}`,
-      };
+      });
     }
 
     /** In a preview of other settings: what goes at night, once InfluxDB has it. */

@@ -51,7 +51,7 @@ export const HealthSection = (Base) =>
 
     async _loadHealth(force = false) {
       try {
-        this._health = await this._ws("health", { force });
+        this._state.setHealth(await this._ws("health", { force }));
         await this._loadBackupSetup?.();
       } catch (err) {
         this._showToast(this._errorText(err));
@@ -60,7 +60,7 @@ export const HealthSection = (Base) =>
 
     async _attest(key, done) {
       try {
-        this._health = await this._ws("attest", { key, done });
+        this._state.setHealth(await this._ws("attest", { key, done }));
       } catch (err) {
         this._showToast(this._errorText(err));
       }
@@ -68,7 +68,7 @@ export const HealthSection = (Base) =>
 
     async _hideCheck(key, hidden) {
       try {
-        this._health = await this._ws("hide_check", { key, hidden });
+        this._state.setHealth(await this._ws("hide_check", { key, hidden }));
         if (hidden) this._showToast(this.t("check_hidden_toast"));
         else if (!this._health.backups.checks.some((c) => c.hidden)) this._hiddenOpen = false;
       } catch (err) {
@@ -77,7 +77,7 @@ export const HealthSection = (Base) =>
     }
 
     async _checkIntegrity() {
-      this._working = "safety_integrity";
+      this._state.begin("safety_integrity");
       try {
         const res = await this._ws("check_integrity");
         this._showToast(this.t(`integrity_${res.result}`));
@@ -85,7 +85,7 @@ export const HealthSection = (Base) =>
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
 
@@ -179,7 +179,7 @@ export const HealthSection = (Base) =>
       // without a retry (rules), the dialog only explains why nothing happened
       const backupProblem = !!retry && BACKUP_REASONS.includes(blocked.reason);
       const nocopy = blocked.reason === "undo_failed" && blocked.detail === "purge";
-      this._dialog = {
+      this._state.ask({
         title: t("blocked_title"),
         // outdated rows with no copy chosen: the designed stop, said as such
         body: html`<p>${t(nocopy ? "blocked_undo_failed_purge" : `blocked_${blocked.reason}`, {
@@ -195,7 +195,7 @@ export const HealthSection = (Base) =>
         // nothing to choose: only OK
         info: !backupProblem,
         action: () => retry(),
-      };
+      });
     }
 
     // -------------------------------------------------------------- cards
@@ -299,7 +299,7 @@ export const HealthSection = (Base) =>
       this._movePick = null;
       this._movePreview = null;
       const host = this;
-      this._dialog = {
+      this._state.ask({
         title: t("move_title", { name: statisticId }),
         body: () => this._moveBody(found),
         confirm: t("move_confirm"),
@@ -307,7 +307,7 @@ export const HealthSection = (Base) =>
           return !host._movePreview || !!host._movePreview.blocked || !!host._working;
         },
         action: () => this._moveStatistic(statisticId, host._movePick, host._movePreview),
-      };
+      });
     }
 
     _moveBody(found) {
@@ -361,7 +361,7 @@ export const HealthSection = (Base) =>
 
     async _moveStatistic(statisticId, target, shown) {
       const t = this.t;
-      this._working = "move_statistic";
+      this._state.begin("move_statistic");
       try {
         // what the preview showed: the backend refuses when the move would now do something else
         const expect = shown ? { mode: shown.mode, adjustment: shown.adjustment || 0 } : undefined;
@@ -378,7 +378,7 @@ export const HealthSection = (Base) =>
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
 
@@ -428,7 +428,7 @@ export const HealthSection = (Base) =>
 
     _confirmBackupNow() {
       const t = this.t;
-      this._dialog = {
+      this._state.ask({
         title: t("backup_now"),
         body: html`<p>${t("backup_now_body")}</p>${this._dailyDeletes?.() === false ? nothing : html`<p>${t("backup_now_deletes")}</p>`}`,
         confirm: t("backup_now"),
@@ -447,7 +447,7 @@ export const HealthSection = (Base) =>
             this._showToast(this._errorText(err));
           }
         },
-      };
+      });
     }
 
     async _ackWriters() {
