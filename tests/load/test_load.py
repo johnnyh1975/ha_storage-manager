@@ -78,8 +78,8 @@ LIMITS = {
     # attribute rows without a state, among those still used
     "unused_attributes": (120.0, 128),
 }
-# on MariaDB Home Assistant's purge took about 230 s per million rows (the
-# same when the service is called directly)
+# Home Assistant's purge on MariaDB and PostgreSQL; 33 s and 61 s for 630,000
+# rows on a 4-core machine, GitHub's machines are slower and differ
 SERVER_LIMITS = {"retention_run": (360.0, 384)}
 
 
@@ -186,6 +186,14 @@ def _generate(instance: Any, rows: int) -> dict[str, Any]:
             ),
             states(),
         )
+        # every state points to the one before it, as the recorder writes them:
+        # with nothing but NULLs in that index MariaDB reads the whole table
+        # for every batch a purge deletes. One writer, so the ids have no gaps
+        w.cur.execute(
+            "UPDATE states SET old_state_id = state_id - 1 WHERE state_id NOT IN "
+            "(SELECT first_id FROM (SELECT MIN(state_id) AS first_id FROM states "
+            "GROUP BY metadata_id) AS f)"
+        )
         w.insert("event_types", ("event_type",), [(EVENT,)])
         ((type_id,),) = w.rows("SELECT event_type_id FROM event_types WHERE event_type = ?", EVENT)
         w.insert(
@@ -246,6 +254,11 @@ def _generate(instance: Any, rows: int) -> dict[str, Any]:
             ("created_ts", "metadata_id", "start_ts", "mean", "min", "max"),
             statistics(),
         )
+        if w.dialect == "mysql":
+            # InnoDB counts again in the background, some seconds after a large
+            # change; on a grown database that is long done before a purge
+            w.cur.execute("ANALYZE TABLE states")
+            w.cur.fetchall()
     return {
         "states": per_entity * ENTITIES + orphan_rows,
         "per_entity": per_entity,

@@ -6,7 +6,7 @@
 python -m pytest tests/load -q -s --load-rows=10000000
 ```
 
-The generated data: 500 entities, one entity that no longer exists with 5 % of the rows, 50 attribute variants, and one event type with 10 % of the rows as events. Without `--load-rows` the load tests are skipped. CI runs them nightly with two million rows.
+The generated data: 500 entities, one entity that no longer exists with 5 % of the rows, 50 attribute variants, and one event type with 10 % of the rows as events. Each state points to the one before it (`old_state_id`), as the recorder writes them: if that is empty in nearly every row, MariaDB reads the whole `states` table for every 4,000 rows Home Assistant's purge deletes. Without `--load-rows` the load tests are skipped. CI runs them nightly with two million rows.
 
 ## Results (1.5.0, 10 million state rows)
 
