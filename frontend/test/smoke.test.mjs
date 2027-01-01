@@ -7198,7 +7198,7 @@ describe("2.1: full review", () => {
       assert.equal((await calls("rescue_preview"))[0].name, "before-the-move.db");
       const text = await dialog.textContent();
       assert.match(text, /This comes back/);
-      assert.match(text, /comes back: 1\/1\/24/);
+      assert.match(text, /comes back: Jan 1, 2024/);
       assert.match(text, /Days that stay empty: 19/);
       assert.match(text, /512,345\s*Hourly values/);
       assert.match(text, /at most 57 hourly values/);
@@ -7324,7 +7324,7 @@ describe("2.1: full review", () => {
       };
       await choose("sensor.meter_old", "Electricity meter");
       const first = await rows.first().textContent();
-      assert.match(first, /Joins up with its own values from 5\/8\/25/);
+      assert.match(first, /Joins up with its own values from May 8, 2025/);
       assert.match(first, /Then 9 kWh a day, now 11/);
       assert.match(first, /statistic of their own: sensor\.meter_old_cost/);
       await choose("sensor.meter_2019", "Electricity meter");
@@ -7347,7 +7347,7 @@ describe("2.1: full review", () => {
       const from = dialog.locator("details", { hasText: "From old entities" }).first();
       assert.match(await from.locator("summary").textContent(), /3\s*$/);
       await from.locator("summary").click();
-      assert.match(await from.textContent(), /from sensor\.meter_old, 1\/1\/24 – 5\/8\/25/);
+      assert.match(await from.textContent(), /from sensor\.meter_old, Jan 1, 2024 – May 8, 2025/);
       // the days that stay empty are said in the last look before writing too
       assert.match(await from.textContent(), /from sensor\.sold[^]*Days that stay empty: 40/);
       await shot("olds-4-after");
@@ -7748,7 +7748,7 @@ describe("2.1: full review", () => {
         host._sources = { ...host._sources, begins: 1704067200 };
       });
       await until(() => button.count(), 0, "folded");
-      assert.match(await section.textContent(), /Hourly values from 1\/1\/24/);
+      assert.match(await section.textContent(), /Hourly values from Jan 1, 2024/);
       await section.locator(".fold-toggle").click();
       await button.waitFor();
       assert.doesNotMatch(await section.textContent(), /missing:|Damaged database/);
