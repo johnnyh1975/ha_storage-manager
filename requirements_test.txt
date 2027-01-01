@@ -10,5 +10,5 @@ home-assistant-frontend==20261125.6
 influxdb==5.3.2
 influxdb-client==1.50.0
 mypy==2.5.0
-types-PyYAML==6.0.12.20261217
+types-PyYAML==6.0.12.20261223
 ruff==0.17.8
