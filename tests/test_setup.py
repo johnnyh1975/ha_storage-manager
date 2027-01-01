@@ -1313,9 +1313,12 @@ async def test_the_restored_recorder_settings_are_saved(
 ) -> None:
     """What came back from the file is saved, not only held in memory."""
     await _damaged_restart(hass, hass_storage, {"settings": ["damaged"]})
-    freezer.tick(timedelta(minutes=5))
-    async_fire_time_changed(hass)
-    await hass.async_block_till_done()
+    # twice: near 04:37 the first step also starts the nightly run, whose own
+    # change may put the write off by another 10 seconds
+    for _ in range(2):
+        freezer.tick(timedelta(minutes=5))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
     assert hass_storage[STORAGE_KEY]["data"]["settings"] == {
         "purge_keep_days": 3650,
         "auto_purge": False,
