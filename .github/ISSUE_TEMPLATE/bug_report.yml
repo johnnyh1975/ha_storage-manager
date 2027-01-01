@@ -12,7 +12,7 @@ body:
     id: version
     attributes:
       label: Storage Manager version
-      description: Settings → Devices & services → Storage Manager, or the panel's footer.
+      description: Settings → Devices & services → Storage Manager.
       placeholder: "1.8.0"
     validations:
       required: true
