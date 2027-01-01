@@ -18,6 +18,9 @@ reading says more than the meter ever used in that time, it is another device
 or was reset: then nothing is made up for the time in between. How hours fit into
 a gap is told in rescue_fit.py.
 
+Hours of an entity that is gone stay out until the person says which one goes on
+for it (rescue_successors.py).
+
 One statistic can get hours in several places: each is an item of its own, all
 of them are written in one transaction.
 
@@ -37,10 +40,10 @@ from __future__ import annotations
 
 import asyncio
 from bisect import bisect_left, bisect_right
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 import contextlib
 from copy import deepcopy
-from itertools import groupby, pairwise
+from itertools import groupby
 import logging
 from pathlib import Path
 import secrets
@@ -48,6 +51,7 @@ import threading
 import time
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import CALLBACK_TYPE, CoreState, HassJob, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
@@ -61,6 +65,7 @@ from . import (
     rescue_fit,
     rescue_influx,
     rescue_sources,
+    rescue_successors,
     safety,
     salvage,
     undo,
@@ -82,13 +87,11 @@ WORK_DIR = ".storage/storage_manager/rescue"
 HOUR = 3600
 # a row with its two indexes, generously
 ROW_BYTES = 200
-# a total this many times the largest use of an hour is not the use of one hour
-UNEXPLAINED = 20
 # what was read is thrown away when nobody goes on with it
 KEEP_SCAN = 3600
-# hours of now that show how much a meter uses
-FIRST_HOURS = 48
 CHUNK = 5000
+# ids in the file that was read, of hours put together from several entities
+JOINED = 2**40
 # hours looked up with one query
 EDGES = 200
 DAY = 86400
@@ -132,17 +135,6 @@ class Here(TypedDict):
     gaps: list[tuple[float, float]]
 
 
-class First(TypedDict):
-    """The first hour of a meter that has a sum."""
-
-    start_ts: float
-    state: float | None
-    sum: float
-    last_reset_ts: float | None
-    # the largest use of an hour of those after it
-    most: NotRequired[float]
-
-
 class Match(TypedDict):
     """A statistic of the copy and the one of now it belongs to."""
 
@@ -183,6 +175,10 @@ class Item(TypedDict):
     rows: int
     first: float
     last: float
+    # put together from several entities, and in the unit of now already;
+    # whether any of them had another one
+    joined: NotRequired[bool]
+    converted: NotRequired[bool]
 
 
 class ShownItem(TypedDict):
@@ -205,10 +201,9 @@ class Left(TypedDict):
     names: list[str]
 
 
-class Preview(rescue_sources.Source):
-    """What a copy would bring back."""
+class Brings(TypedDict):
+    """What the hours that come back come to."""
 
-    id: str
     statistics: int
     hours: int
     meters: int
@@ -222,14 +217,22 @@ class Preview(rescue_sources.Source):
     missing_days: int
     # statistics whose hours are converted to the unit of now
     converted: int
+    need: int
+    free: int
+
+
+class Preview(rescue_sources.Source, Brings):
+    """What a copy would bring back."""
+
+    id: str
     # what the copy knows and stays there: how many, and which
     left: dict[str, Left]
+    # entities that are gone: a successor can take their hours
+    olds: list[rescue_successors.Shown]
     lost: int
     open_end: bool
     bad: int
     whole: bool
-    need: int
-    free: int
 
 
 class Scan(TypedDict):
@@ -243,6 +246,15 @@ class Scan(TypedDict):
     # what the answer hangs on
     basis: Any
     answer: Preview
+    # for choosing successors: what there is now, what was matched without them,
+    # the entities that are gone, and how meters and ages are to be taken
+    now: dict[str, Here]
+    matches: dict[str, Match]
+    plain: list[Item]
+    olds: list[rescue_successors.Old]
+    falls: set[str]
+    energy: set[str]
+    since: Callable[[str], float]
 
 
 class Brought(TypedDict, total=False):
@@ -375,7 +387,7 @@ def _edges(
     return out
 
 
-def _first_sum(session: Session, metadata_id: int) -> First | None:
+def _first_sum(session: Session, metadata_id: int) -> rescue_fit.First | None:
     """The first hour of a meter that has a sum, and the largest use of those after it."""
     rows = (
         session.execute(
@@ -384,7 +396,7 @@ def _first_sum(session: Session, metadata_id: int) -> First | None:
                 "WHERE metadata_id = :m AND sum IS NOT NULL AND start_ts > :carry "
                 "ORDER BY start_ts LIMIT :hours"
             ),
-            {"m": metadata_id, "carry": CARRY_TS, "hours": FIRST_HOURS},
+            {"m": metadata_id, "carry": CARRY_TS, "hours": rescue_fit.FIRST_HOURS},
         )
         .mappings()
         .all()
@@ -396,65 +408,8 @@ def _first_sum(session: Session, metadata_id: int) -> First | None:
         "state": rows[0]["state"],
         "sum": rows[0]["sum"],
         "last_reset_ts": rows[0]["last_reset_ts"],
-        "most": _most([(float(r["start_ts"]), float(r["sum"])) for r in rows]),
+        "most": rescue_fit.most_used([(float(r["start_ts"]), float(r["sum"])) for r in rows]),
     }
-
-
-def _most(sums: list[tuple[float, float]]) -> float:
-    """The largest use of an hour in ``(start, sum)``."""
-    return max(
-        (abs(b[1] - a[1]) / max((b[0] - a[0]) / HOUR, 1) for a, b in pairwise(sums)), default=0.0
-    )
-
-
-def join(
-    rows: list[salvage.Hour], first: First, falls: bool, carried: float = 0.0
-) -> tuple[float, float]:
-    """How the sums of the copy and of now fit together: ``(base, shift)``.
-
-    ``base`` is taken off the hours of the copy (its first ones are lost: the
-    sum would start with a jump from 0), ``shift`` is added to all sums of
-    now. ``falls``: the meter may count backwards (state class ``total``).
-    ``carried``: the total before the first hour of now, of hours deleted by age.
-    """
-    most = _most([(r["start"], r["sum"]) for r in rows])
-    base = rows[0]["sum"] if abs(rows[0]["sum"]) > most else 0.0
-    last = rows[-1]
-    hours = (first["start_ts"] - last["start"]) / HOUR
-    possible = most * hours
-    use = float(first["sum"]) - carried
-    if not carried and abs(use) > max(most, first.get("most", 0.0)) * max(hours, UNEXPLAINED):
-        # hours before it were deleted elsewhere: the whole total is not the
-        # use of one hour, and would stand in the graphs as a jump. A first
-        # hour that only used more than any in a short copy keeps its use. A
-        # meter with no use in the copy nor now has nothing to compare with
-        use = 0.0
-    if (between := rescue_fit.counted(last, first, possible, falls)) is not None:
-        use = between
-    return base, last["sum"] - base + use - float(first["sum"])
-
-
-def one_total(rows: list[salvage.Hour], falls: bool) -> list[salvage.Hour]:
-    """Hours of a meter whose sum began anew in between, with one that runs on.
-
-    The copy in InfluxDB goes on when Home Assistant starts an empty database,
-    so the sums of several databases can stand behind one another there.
-    """
-    out: list[salvage.Hour] = []
-    start, shift = 0, 0.0
-    for at, (a, b) in enumerate(pairwise(rows), 1):
-        out.append({**a, "sum": a["sum"] + shift})
-        if _began_anew(a, b, falls):
-            first: First = {
-                "start_ts": b["start"],
-                "state": b["state"],
-                "sum": b["sum"],
-                "last_reset_ts": b["last_reset_ts"],
-                "most": _most([(r["start"], r["sum"]) for r in rows[at : at + FIRST_HOURS]]),
-            }
-            base, more = join(rows[start:at], first, falls)
-            start, shift = at, shift + base + more
-    return [*out, {**rows[-1], "sum": rows[-1]["sum"] + shift}] if rows else []
 
 
 def _run_on(work: Path, matches: list[Match], falls: set[str]) -> None:
@@ -462,20 +417,10 @@ def _run_on(work: Path, matches: list[Match], falls: set[str]) -> None:
     for match in matches:
         if match["sum"]:
             rows = salvage.hours(work, match["old_id"])
-            joined = one_total(rows, match["statistic_id"] in falls)
+            joined = rescue_fit.one_total(rows, match["statistic_id"] in falls)
             salvage.change_sums(
                 work, match["old_id"], [b for a, b in zip(rows, joined, strict=True) if a != b]
             )
-
-
-def _began_anew(a: salvage.Hour, b: salvage.Hour, falls: bool) -> bool:
-    """Whether the sum fell although the meter did not count backwards."""
-    step = b["sum"] - a["sum"]
-    if step >= 0 or rescue_fit.near(a["sum"], b["sum"]):
-        return False
-    if a["state"] is None or b["state"] is None or a["last_reset_ts"] != b["last_reset_ts"]:
-        return not falls
-    return not rescue_fit.near(a["sum"] + b["state"] - a["state"], b["sum"])
 
 
 def _read(work: Path, item: Match | Item) -> list[salvage.Hour]:
@@ -487,6 +432,22 @@ def _read(work: Path, item: Match | Item) -> list[salvage.Hour]:
     if convert is None:  # pragma: no cover - _match takes none of these
         raise salvage.SalvageError("expired")
     return rescue_fit.converted(rows, convert)
+
+
+def _kept(
+    work: Path, item: Item, read: dict[int, list[salvage.Hour]] | None = None
+) -> list[salvage.Hour]:
+    """The hours that go to one place, in the unit of now (blocking).
+
+    ``read`` keeps what was read for the next place of the same statistic.
+    """
+    read = {} if read is None else read
+    if (hours := read.get(item["old_id"])) is None:
+        hours = _read(work, item)
+        if item["sum"] and not item.get("joined"):
+            hours = salvage.without_spikes(hours)
+        read[item["old_id"]] = hours
+    return [hour for hour in hours if item["first"] <= hour["start"] <= item["last"]]
 
 
 def _item(
@@ -525,9 +486,10 @@ def shown_items(items: list[Item], energy: Collection[str] = ()) -> list[ShownIt
                 "last": item["last"],
                 "meter": item["sum"],
                 "energy": item["statistic_id"] in energy,
-                "converted": item["old_unit"] != item["unit"],
+                "converted": False,
             },
         )
+        line["converted"] |= item.get("converted", item["old_unit"] != item["unit"])
         line["rows"] += item["rows"]
         line["first"] = min(line["first"], item["first"])
         line["last"] = max(line["last"], item["last"])
@@ -578,6 +540,8 @@ class Rescue:
         self._scan: Scan | None = None
         self._forget: CALLBACK_TYPE | None = None
         self._share: float | None = None
+        # one choice of successors after the other
+        self._choosing = asyncio.Lock()
         self._fetch: rescue_backups.Fetch | rescue_influx.Fetch | None = None
 
     # ---- reading ---------------------------------------------------------
@@ -703,7 +667,7 @@ class Rescue:
                     rescue_sources.prepare, path, work, self._stop, safety.MIN_FREE
                 )
             known = await hass.async_add_executor_job(salvage.read_meta, readable)
-            wanted, matches, left = self._match(known, now, since, seen)
+            wanted, matches, left, olds = self._match(known, now, since, seen)
             found = await hass.async_add_executor_job(
                 salvage.collect, readable, work, wanted, self._stop, safety.MIN_FREE, self._done
             )
@@ -736,8 +700,45 @@ class Rescue:
             items, bad = await hass.async_add_executor_job(
                 self._measure, work, matches, firsts, places, edges, falls
             )
+            spans = await hass.async_add_executor_job(salvage.spans, work)
         except salvage.SalvageError as err:
             raise HomeAssistantError(f"rescue_{err.reason}") from err
+        names = {m["old_id"]: m["statistic_id"] for m in matches}
+        left["old"] = [names[i] for i in found["older"] if i in names]
+        # without an hour there is nothing to give to a successor
+        left["missing"] += [o["statistic_id"] for o in olds if o["old_id"] not in spans]
+        answer: Preview = {
+            "id": work.stem,
+            **copy,
+            **self._brings(items, now, energy),
+            "left": {k: {"count": len(v), "names": sorted(v)} for k, v in left.items() if v},
+            "olds": rescue_successors.shown(olds, spans, energy),
+            "lost": found["lost"],
+            "open_end": found["open_end"],
+            "bad": found["bad"] + bad,
+            "whole": found["whole"],
+        }
+        self._scan = {
+            "id": work.stem,
+            "copy": copy,
+            "work": work,
+            "items": items,
+            "hours": answer["hours"],
+            "basis": basis,
+            "answer": answer,
+            "now": now,
+            "matches": {m["statistic_id"]: m for m in matches},
+            "plain": items,
+            "olds": olds,
+            "falls": falls,
+            "energy": energy,
+            "since": since,
+        }
+        self._keep()
+        return answer
+
+    def _brings(self, items: list[Item], now: dict[str, Here], energy: set[str]) -> Brings:
+        """What these items come to; puts them in the order of the preview."""
         shown = sorted(
             shown_items(items, energy),
             key=lambda i: (not i["energy"], -i["rows"], i["statistic_id"]),
@@ -745,16 +746,10 @@ class Rescue:
         rank = {line["statistic_id"]: n for n, line in enumerate(shown)}
         # the places of one statistic stay together, oldest first
         items.sort(key=lambda i: (rank[i["statistic_id"]], i["first"]))
-        names = {m["old_id"]: m["statistic_id"] for m in matches}
-        left["old"] = [names[i] for i in found["older"] if i in names]
         hours = sum(i["rows"] for i in items)
         begins = min((h["first"] for h in now.values() if h["first"] is not None), default=0.0)
         segments, missing_days = timeline(items, begins, time.time())
-        scan_id = work.stem
-        need = self._space(hours)
-        answer: Preview = {
-            "id": scan_id,
-            **copy,
+        return {
             "statistics": len(shown),
             "hours": hours,
             "meters": sum(i["meter"] for i in shown),
@@ -765,25 +760,167 @@ class Rescue:
             "items": shown,
             "timeline": segments,
             "missing_days": missing_days,
-            "left": {k: {"count": len(v), "names": sorted(v)} for k, v in left.items() if v},
-            "lost": found["lost"],
-            "open_end": found["open_end"],
-            "bad": found["bad"] + bad,
-            "whole": found["whole"],
-            "need": need,
+            "need": self._space(hours),
             "free": int(self._c.data["disk"]["free"]),
         }
-        self._scan = {
-            "id": scan_id,
-            "copy": copy,
-            "work": work,
-            "items": items,
-            "hours": hours,
-            "basis": basis,
-            "answer": answer,
-        }
-        self._keep()
-        return answer
+
+    # ---- old entities ----------------------------------------------------
+
+    def _read_as(self, scan_id: str) -> Scan:
+        """What was read, while it is still what the panel shows."""
+        if self._scan is None or self._scan["id"] != scan_id or self._now_reading() is not None:
+            raise HomeAssistantError("rescue_expired")
+        return self._scan
+
+    def successors(self, scan_id: str, statistic_id: str) -> list[rescue_successors.Successor]:
+        """The entities of now that could go on for an old one, the most similar name first."""
+        scan = self._read_as(scan_id)
+        old = next((o for o in scan["olds"] if o["statistic_id"] == statistic_id), None)
+        if old is None:
+            raise HomeAssistantError("rescue_expired")
+        found = [
+            (rescue_successors.closeness(statistic_id, state.entity_id), state)
+            for state in self._c.hass.states.async_all("sensor")
+            if self._takes(scan, old, state.entity_id)
+        ]
+        found.sort(key=lambda f: (-f[0], f[1].entity_id))
+        return [{"entity_id": s.entity_id, "name": s.name} for _, s in found]
+
+    def _takes(self, scan: Scan, old: rescue_successors.Old, entity_id: str) -> bool:
+        """Whether an entity of now can go on for an old one: same kind, and hours of its own."""
+        here = scan["now"].get(entity_id)
+        return (
+            here is not None
+            and here["first"] is not None
+            and (here["has_sum"], here["mean_type"]) == (old["sum"], old["mean_type"])
+            and rescue_fit.converter(old["unit"], here["unit"]) is not None
+            and rescue_successors.live(self._c.hass, entity_id)
+        )
+
+    async def async_assign(self, scan_id: str, pairs: dict[str, str]) -> Preview:
+        """The preview with these successors (old entity -> one of now) and no others.
+
+        Changes nothing but what was read: the answer has a new id to say yes to.
+        """
+        async with self._choosing:
+            scan = self._read_as(scan_id)
+            raise_if_busy(self._c.lock)
+            olds = {o["statistic_id"]: o for o in scan["olds"]}
+            chosen: dict[str, list[rescue_successors.Old]] = {}
+            for name, entity_id in pairs.items():
+                if name not in olds or not self._takes(scan, olds[name], entity_id):
+                    raise HomeAssistantError("rescue_expired")
+                chosen.setdefault(entity_id, []).append(olds[name])
+            hass = self._c.hass
+            now = {name: scan["now"][name] for name in chosen}
+            facts = await database.async_read(
+                hass,
+                lambda s: {
+                    name: (
+                        _first_sum(s, here["id"]),
+                        rescue_successors.per_day(s, here["id"], time.time()),
+                    )
+                    for name, here in now.items()
+                    if here["has_sum"]
+                },
+            )
+            roles = await usage_mod.async_energy_roles(hass) if chosen else {}
+            try:
+                items, lines = await hass.async_add_executor_job(
+                    self._put_together, scan, chosen, facts, roles
+                )
+            except salvage.SalvageError as err:
+                raise HomeAssistantError(f"rescue_{err.reason}") from err
+            if self._scan is not scan:
+                raise HomeAssistantError("rescue_expired")
+            answer: Preview = {
+                **scan["answer"],
+                **self._brings(items, scan["now"], scan["energy"]),
+                "id": secrets.token_hex(8),
+                "olds": [
+                    lines.get(o["statistic_id"]) or rescue_successors.unchosen(o)
+                    for o in scan["answer"]["olds"]
+                ],
+            }
+            self._scan = {
+                **scan,
+                "id": answer["id"],
+                "items": items,
+                "hours": answer["hours"],
+                "answer": answer,
+            }
+            self._keep()
+            return answer
+
+    def _put_together(
+        self,
+        scan: Scan,
+        chosen: dict[str, list[rescue_successors.Old]],
+        facts: dict[str, tuple[rescue_fit.First | None, float | None]],
+        roles: dict[str, str],
+    ) -> tuple[list[Item], dict[str, rescue_successors.Shown]]:
+        """The items with the hours of the chosen old entities in front (blocking)."""
+        shown = {o["statistic_id"]: o for o in scan["answer"]["olds"]}
+        items = list(scan["plain"])
+        lines: dict[str, rescue_successors.Shown] = {}
+        kept: dict[int, list[salvage.Hour]] = {}
+        for name, olds in chosen.items():
+            here = scan["now"][name]
+            front = next(
+                (i for i in items if i["statistic_id"] == name and i["after"] is None), None
+            )
+            first, per_day = facts.get(name, (None, None))
+            own = [] if front is None else _kept(scan["work"], front)
+            before = here["first"]
+            if before is None:  # pragma: no cover - _takes lets none of these through
+                raise salvage.SalvageError("expired")
+            put, told = rescue_successors.bring_together(
+                scan["work"],
+                {
+                    "statistic_id": name,
+                    "unit": here["unit"],
+                    "before": before,
+                    "first": first,
+                    "carried": here["carry"][0] if here["carry"] else 0.0,
+                    "falls": name in scan["falls"],
+                    "since": scan["since"](name),
+                    "own": own,
+                    "fit": (front["base"], front["shift"]) if front is not None else (0.0, 0.0),
+                    "per_day": per_day,
+                    "role": roles.get(name),
+                },
+                [(old, shown[old["statistic_id"]]) for old in olds],
+                roles,
+                scan["copy"]["kind"] == "influx",
+            )
+            lines.update({line["statistic_id"]: line for line in told})
+            if put is None:
+                continue
+            number = JOINED + len(kept)
+            kept[number] = put["rows"]
+            item: Item = {
+                "statistic_id": name,
+                "metadata_id": here["id"],
+                "old_id": number,
+                "unit": here["unit"],
+                "old_unit": here["unit"],
+                "sum": here["has_sum"],
+                "after": None,
+                "before": before,
+                "carry": here["carry"],
+                "base": 0.0,
+                "shift": put["shift"],
+                "start_sum": float(first["sum"]) if first is not None else None,
+                "rows": len(put["rows"]),
+                "first": put["rows"][0]["start"],
+                "last": put["rows"][-1]["start"],
+                "joined": True,
+                "converted": put["converted"]
+                or (front is not None and front["old_unit"] != front["unit"]),
+            }
+            items = [*(i for i in items if i is not front), item]
+        salvage.put(scan["work"], kept, JOINED)
+        return items, lines
 
     async def _async_fetch(
         self, copy: rescue_sources.Source, target: Path, key: str | None
@@ -857,12 +994,36 @@ class Rescue:
 
     def _match(
         self, known: dict[int, salvage.Meta], now: dict[str, Here], since: Any, seen: float
-    ) -> tuple[dict[int, tuple[float, float, bool]], list[Match], dict[str, list[str]]]:
-        """Which statistic of the copy belongs to which one of now."""
+    ) -> tuple[
+        dict[int, tuple[float, float, bool]],
+        list[Match],
+        dict[str, list[str]],
+        list[rescue_successors.Old],
+    ]:
+        """Which statistic of the copy belongs to which one of now, and which to none."""
         wanted: dict[int, tuple[float, float, bool]] = {}
         items: list[Match] = []
         left: dict[str, list[str]] = {"missing": [], "unit": [], "new": [], "external": []}
+        left["bare"] = []
+        olds: list[rescue_successors.Old] = []
         taken: set[str] = set()
+
+        def gone(old_id: int, meta: salvage.Meta) -> None:
+            """A successor can take its hours."""
+            if not meta["has_sum"] and meta["mean_type"] not in (1, 2):
+                left["missing"].append(meta["statistic_id"])
+                return
+            wanted[old_id] = (0.0, time.time(), meta["has_sum"])
+            olds.append(
+                {
+                    "old_id": old_id,
+                    "statistic_id": meta["statistic_id"],
+                    "unit": meta["unit_of_measurement"],
+                    "sum": meta["has_sum"],
+                    "mean_type": meta["mean_type"],
+                }
+            )
+
         for old_id, meta in known.items():
             old_name = meta["statistic_id"]
             if ":" in old_name:
@@ -871,14 +1032,16 @@ class Rescue:
                 continue
             name = undo.follow(self._c.store.data.renamed, old_name, seen)
             here = now.get(name)
-            if here is None:
-                left["missing"].append(old_name)
+            if here is None and self._without_statistic(name):
+                left["bare"].append(old_name)
+            elif here is None:
+                gone(old_id, meta)
             elif (meta["has_sum"], meta["mean_type"]) != (here["has_sum"], here["mean_type"]) or (
                 rescue_fit.converter(meta["unit_of_measurement"], here["unit"]) is None
             ):
                 left["unit"].append(old_name)
             elif name in taken:
-                left["missing"].append(old_name)
+                gone(old_id, meta)
             elif (first := here["first"]) is None or (end := _misses_until(here)) is None:
                 left["new"].append(old_name)
             else:
@@ -897,7 +1060,12 @@ class Rescue:
                         "gaps": here["gaps"],
                     }
                 )
-        return wanted, items, left
+        return wanted, items, left, olds
+
+    def _without_statistic(self, entity_id: str) -> bool:
+        """Whether the entity is there and works, only without a statistic."""
+        state = self._c.hass.states.get(entity_id)
+        return state is not None and state.state not in (STATE_UNAVAILABLE, STATE_UNKNOWN)
 
     def _places(self, work: Path, matches: list[Match]) -> dict[int, list[tuple[float, float]]]:
         """The gaps the copy has hours for, by the statistic of now (blocking)."""
@@ -919,7 +1087,7 @@ class Rescue:
         self,
         work: Path,
         matches: list[Match],
-        firsts: dict[int, First | None],
+        firsts: dict[int, rescue_fit.First | None],
         places: dict[int, list[tuple[float, float]]],
         edges: dict[int, dict[float, rescue_fit.Edge]],
         falls: set[str],
@@ -943,12 +1111,16 @@ class Rescue:
                 item = _item(match, head)
                 first = firsts.get(match["metadata_id"])
                 if first is not None:
-                    item["base"], item["shift"] = join(
+                    item["base"], item["shift"] = rescue_fit.join(
                         head, first, down, match["carry"][0] if match["carry"] else 0.0
                     )
                     item["start_sum"] = float(first["sum"])
                 out.append(item)
-            most = _most([(r["start"], r["sum"]) for r in rows]) if match["sum"] else 0.0
+            most = (
+                rescue_fit.most_used([(r["start"], r["sum"]) for r in rows])
+                if match["sum"]
+                else 0.0
+            )
             around = edges.get(match["metadata_id"], {})
             for after, before in places.get(match["metadata_id"], ()):
                 at = bisect_right(starts, after)
@@ -1012,8 +1184,8 @@ class Rescue:
 
     async def async_bring(self, scan_id: str) -> Brought:
         """Write the hours the preview ``scan_id`` showed."""
-        scan = self._scan
-        if scan is None or scan["id"] != scan_id or self._now_reading() is not None:
+        scan = self._read_as(scan_id)
+        if self._choosing.locked():
             raise HomeAssistantError("rescue_expired")
         if not scan["items"]:
             raise HomeAssistantError("rescue_nothing")
@@ -1076,6 +1248,10 @@ class Rescue:
                 }
             ),
             "copy": scan["copy"]["name"],
+            # which entity of now went on for which old one
+            "successors": {
+                o["statistic_id"]: o["target"] for o in scan["answer"]["olds"] if o["brought"]
+            },
             "undo": {"id": undo_id, "bytes": info["bytes"], "rows": info["rows"]},
         }
         await self._c.store.async_mark_running(ACTION, note)
@@ -1120,15 +1296,11 @@ class Rescue:
 
         In a gap the sums still count from the hour in front of it.
         """
-        hours = _read(work, items[0])
-        if items[0]["sum"]:
-            hours = salvage.without_spikes(hours)
         out = []
+        read: dict[int, list[salvage.Hour]] = {}
         for item in items:
             rows = []
-            for hour in hours:
-                if not item["first"] <= hour["start"] <= item["last"]:
-                    continue
+            for hour in _kept(work, item, read):
                 row: dict[str, Any] = {
                     **hour,
                     "metadata_id": item["metadata_id"],

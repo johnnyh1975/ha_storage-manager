@@ -886,8 +886,20 @@ window.hass = {
         timeline: [{ kind: "back", start: 1704067200, end: last }, ...(last < 1790823600 ? [{ kind: "gap", start: last, end: 1790823600 }] : []),
           { kind: "now", start: 1790823600, end: 1798790400 }],
         missing_days: last < 1790823600 ? 19 : 0,
-        left: { missing: { count: 3, names: ["sensor.old_plug", "sensor.old_lamp", "sensor.old_fan"] }, old: { count: 1, names: ["sensor.meter_1"] } },
-        converted: 2, lost: 57, bad: 2, open_end: true, whole: false, need: 7e8, free: 5e10, ...window.__rescue };
+        left: { bare: { count: 3, names: ["sensor.old_plug", "sensor.old_lamp", "sensor.old_fan"] }, old: { count: 1, names: ["sensor.meter_1"] } },
+        converted: 2, olds: [], lost: 57, bad: 2, open_end: true, whole: false, need: 7e8, free: 5e10, ...window.__rescue };
+    }
+    if (type === "rescue_successors") return { items: (window.__successors || [])[msg.statistic_id] || [] };
+    if (type === "rescue_assign") {
+      if (window.__assignFails) throw { code: "storage_manager_error", message: "rescue_expired" };
+      // what it finds out about each choice is the backend's work: a test says it
+      const p = window.__rescue;
+      const olds = p.olds.map(({ statistic_id, unit, meter, energy, hours, first, last, cost }) => ({
+        statistic_id, unit, meter, energy, hours, first, last, cost, target: null, brought: 0,
+        ...(msg.successors[statistic_id] ? { target: msg.successors[statistic_id], ...window.__found[statistic_id] } : {}) }));
+      window.__rescue = { ...p, id: "fedcba9876543210", olds, hours: p.none && !olds.some((o) => o.brought) ? 0 : 524177 };
+      return { name: msg.scan, statistics: 61, meters: 12, energy: 4, converted: 0, items: [], timeline: [], missing_days: 0, left: {}, lost: 0, bad: 0,
+        open_end: false, whole: true, need: 7e8, free: 5e10, ...window.__rescue };
     }
     if (type.startsWith("meter_jump")) {
       const jumps = jumpsOf(fixtures.health.database.checks.find((c) => c.key === "statistics"));
