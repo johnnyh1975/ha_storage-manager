@@ -3,7 +3,7 @@
 Home Assistant knows one retention for everything (``purge_keep_days``). An
 entity with a longer tier (``long_days``) needs that number at least as high
 as the longest one chosen. Everything else keeps the standard: the daily run
-deletes what Home Assistant's purge would have deleted, states, events and
+(standard_run.py) deletes what Home Assistant's purge would have deleted, states, events and
 5-minute statistics older than the standard.
 
 Who raises the number:
@@ -100,7 +100,7 @@ class Status(TypedDict):
 
 
 class KeepLonger:
-    """The standard, the longest retention chosen, and the run that keeps them apart."""
+    """What the standard becomes when entities are kept longer, and their notices."""
 
     def __init__(self, coordinator: StorageCoordinator) -> None:
         """Keep the coordinator: hass, store and the lock come from it."""

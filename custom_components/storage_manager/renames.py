@@ -77,7 +77,7 @@ class Renames:
         if longer > long_days(data.retention.get(new)):
             # kept longer: that wins over a tier the new id still has. The old id
             # keeps it too: its rows stay there when the new id has rows already.
-            # The daily run forgets it once nothing is left (keep_longer.py)
+            # The daily run forgets it once nothing is left (standard_run.py)
             data.retention[new] = data.retention[old]
             moved.append("retention")
         elif not longer:

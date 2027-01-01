@@ -1798,15 +1798,15 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
     # ---- Retention (retention.py)
 
     def estimate_purge(self, by_tier: dict[int, list[str]]) -> int:
-        """Rough bytes freed when purging entities down to keep_days (retention.py)."""
+        """Rough bytes freed when purging entities down to keep_days (retention_rules.py)."""
         return self.rules.estimate_purge(by_tier)
 
     def tier_of(self, entity_id: str) -> str:
-        """An entity's own retention setting (retention.py)."""
+        """An entity's own retention setting (retention_rules.py)."""
         return self.rules.tier_of(entity_id)
 
     def set_tier(self, entity_id: str, tier: str) -> None:
-        """Store an entity's own retention setting (retention.py)."""
+        """Store an entity's own retention setting (tiers.py)."""
         self.tiers.set_tier(entity_id, tier)
 
     async def async_apply_recorder_changes(

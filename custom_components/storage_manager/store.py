@@ -1144,7 +1144,7 @@ class ManagerData:
             not isinstance(stored, dict) or any(not is_tier(str(v)) for v in stored.values())
         ):
             # which entities are kept longer is not certain any more: nothing is
-            # cut to the standard then (keep_longer.py), everything stays longer
+            # cut to the standard then (standard_run.py), everything stays longer
             loaded.standard_days = None
             unknown_tiers = True
         # present but not readable: different from a field never set
