@@ -43,6 +43,7 @@ Three standards of equal weight. Architecture rules 1 and 3 to 6 and rule 6 for 
 5. **Real data, own expectations.** Test data is recorded from a real system and cleaned of anything private, or built after its documentation. The expected value comes from there or is worked out by hand, never copied from a run of the code. The exception is `tests/interface.json`: it lists names, not figures.
 6. **Every fix comes with a test that fails without it.** Run it once without the fix to see that. Tests live in the file of the module they test (`tests/test_<module>.py`); helpers several files use are in `tests/helpers.py`. Run `bash scripts/check_all.sh`; every module needs 95 % line coverage.
 7. **Keep fixes and refactoring separate.** A pull request either corrects behaviour or reorganises code. When a fix needs refactoring first, that is a pull request of its own. Adding types to the lines a fix changes, or replacing copies of a wrong formula with one function, is part of the fix.
+8. **Small pull requests.** Aim for at most about 500 new lines in the backend, without tests. One that has to be larger gets a second, independent review.
 
 ### Panel (UX)
 
@@ -93,6 +94,15 @@ The README uses absolute links only, because the Marketplace and HACS show it ou
 ## Releases
 
 Releases are made by the maintainer through **Actions > Release**.
+
+A version has to run in real homes before everyone gets it:
+
+1. **A beta runs for at least 14 days, the release candidate after it for at least 7.** From the first beta on, only fixes go in. A fix to code that deletes starts the 7 days again.
+2. **Stable needs three reports** from different installations ([the form](https://github.com/johnnyh1975/ha_storage-manager/issues/new?template=tested.yml), or the forum), at least one on Home Assistant OS and one on MariaDB or PostgreSQL. Without them, the maintainer decides on the exception and the release notes say so.
+3. **A new function that deletes starts switched off and marked as beta**, in the panel and in the documentation. The mark goes with the next minor version at the earliest.
+4. **A fix for the stable version is a patch release** (2.2.1). It does not wait for the next minor version and brings nothing new.
+
+These rules hold for releases after 2.2.0. A patch release needs the tests and one run on a real installation, not the 14 days.
 
 ## Translations
 

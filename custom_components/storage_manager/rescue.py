@@ -1,9 +1,10 @@
-"""Bring the long-term statistics of a damaged database copy back.
+"""Bring long-term statistics back from another database file.
 
 After damage Home Assistant starts an empty database and leaves the old one as
 ``home-assistant_v2.db.corrupt.<time>``: the graphs and the Energy dashboard
-begin anew. salvage.py reads what is left of the hours in that copy; here they
-go in front of the hours the database has now.
+begin anew. salvage.py reads what is left of the hours in that copy, or in any
+other database rescue_sources.py finds; here they go to where hours are missing
+now.
 
 Only for statistics that exist now and are of the same kind, and only hours they
 do not have: those before the first one, and those in a gap between two others.
@@ -36,6 +37,7 @@ from __future__ import annotations
 
 import asyncio
 from bisect import bisect_left, bisect_right
+from collections.abc import Collection
 import contextlib
 from copy import deepcopy
 from itertools import groupby, pairwise
@@ -49,11 +51,11 @@ from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 from homeassistant.core import CALLBACK_TYPE, CoreState, HassJob, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.event import async_call_later
-from homeassistant.util import dt as dt_util
+from homeassistant.helpers.recorder import get_instance
 from sqlalchemy import column, table, text
 from sqlalchemy.orm import Session
 
-from . import database, files, rescue_fit, safety, salvage, undo
+from . import database, rescue_fit, rescue_sources, safety, salvage, undo
 from . import usage as usage_mod
 from .const import CARRY_TS
 from .errors import raise_if_busy
@@ -66,8 +68,6 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 ACTION = "statistics_rescued"
-HOG = "corrupt_databases"
-MARKER = ".corrupt."
 WORK_DIR = ".storage/storage_manager/rescue"
 HOUR = 3600
 # a row with its two indexes, generously
@@ -87,18 +87,21 @@ _COLUMNS = ("metadata_id", "start_ts", *salvage.KEPT)
 _STATISTICS = table("statistics", *(column(name) for name in _COLUMNS))
 
 
-class Copy(TypedDict):
-    """A damaged copy next to the database."""
+class Waiting(TypedDict):
+    """What the panel shows while a file is read, and after it."""
 
-    name: str
-    size: int
-    damaged_at: float
+    reading: str | None
+    read: str | None
+    # how much of the file being read is done, 0 to 1
+    share: float | None
 
 
-class Copies(TypedDict):
-    """The damaged copies there are."""
+class Segment(TypedDict):
+    """A stretch of the timeline: ``back``, ``gap`` (stays empty) or ``now``."""
 
-    copies: list[Copy]
+    kind: str
+    start: float
+    end: float
 
 
 class Here(TypedDict):
@@ -176,6 +179,10 @@ class ShownItem(TypedDict):
     rows: int
     first: float
     last: float
+    # a meter, whose total runs on; on the Energy dashboard; in another unit then
+    meter: bool
+    energy: bool
+    converted: bool
 
 
 class Left(TypedDict):
@@ -185,7 +192,7 @@ class Left(TypedDict):
     names: list[str]
 
 
-class Preview(Copy):
+class Preview(rescue_sources.Source):
     """What a copy would bring back."""
 
     id: str
@@ -196,6 +203,10 @@ class Preview(Copy):
     first: float | None
     last: float | None
     items: list[ShownItem]
+    # where most statistics lost their hours, and what comes back there
+    timeline: list[Segment]
+    # whole days that stay empty there
+    missing_days: int
     # statistics whose hours are converted to the unit of now
     converted: int
     # what the copy knows and stays there: how many, and which
@@ -212,7 +223,7 @@ class Scan(TypedDict):
     """A copy that was read and waits for the yes."""
 
     id: str
-    copy: Copy
+    copy: rescue_sources.Source
     work: Path
     items: list[Item]
     hours: int
@@ -256,23 +267,18 @@ def clear_work(config_dir: str) -> None:
             path.unlink(missing_ok=True)
 
 
-def copies(config_dir: str) -> list[Copy]:
-    """The damaged copies next to the database, newest damage first (blocking)."""
-    found: list[Copy] = []
-    for path in files.matches(config_dir, HOG):
-        try:
-            info = path.stat()
-        except OSError:
-            continue
-        if not path.is_file():
-            continue
-        try:
-            when = dt_util.parse_datetime(path.name.partition(MARKER)[2])
-        except ValueError:  # looks like a date, but is none
-            when = None
-        damaged = dt_util.as_utc(when).timestamp() if when is not None else info.st_mtime
-        found.append({"name": path.name, "size": info.st_size, "damaged_at": damaged})
-    return sorted(found, key=lambda c: -c["damaged_at"])
+def _begins(session: Session) -> float | None:
+    """The first hour of the recorder's own statistics; others fill themselves far back."""
+    # the first of each by its index: looking through all hours would take long
+    value = session.execute(
+        text(
+            "SELECT MIN(began) FROM (SELECT (SELECT MIN(s.start_ts) FROM statistics s "
+            "WHERE s.metadata_id = m.id AND s.start_ts > :carry) AS began "
+            "FROM statistics_meta m WHERE m.source = 'recorder') AS firsts"
+        ),
+        {"carry": CARRY_TS},
+    ).scalar()
+    return float(value) if value is not None else None
 
 
 def _now(session: Session) -> dict[str, Here]:
@@ -444,7 +450,7 @@ def _item(
     }
 
 
-def shown_items(items: list[Item]) -> list[ShownItem]:
+def shown_items(items: list[Item], energy: Collection[str] = ()) -> list[ShownItem]:
     """One line for each statistic, however many places its hours go to."""
     out: dict[str, ShownItem] = {}
     for item in items:
@@ -455,12 +461,49 @@ def shown_items(items: list[Item]) -> list[ShownItem]:
                 "rows": 0,
                 "first": item["first"],
                 "last": item["last"],
+                "meter": item["sum"],
+                "energy": item["statistic_id"] in energy,
+                "converted": item["old_unit"] != item["unit"],
             },
         )
         line["rows"] += item["rows"]
         line["first"] = min(line["first"], item["first"])
         line["last"] = max(line["last"], item["last"])
     return list(out.values())
+
+
+def timeline(items: list[Item], begins: float, now: float) -> tuple[list[Segment], int]:
+    """The place where most statistics get hours back, and whole days that stay empty.
+
+    Statistics are as old as their entities. What they have in common is where
+    their hours stopped and began again.
+    """
+    if not items:
+        return [], 0
+    places: dict[tuple[float | None, float], list[Item]] = {}
+    for item in items:
+        places.setdefault((item["after"], item["before"]), []).append(item)
+    (after, before), lot = max(
+        places.items(), key=lambda p: (len(p[1]), sum(i["rows"] for i in p[1]))
+    )
+    first, last = min(i["first"] for i in lot), max(i["last"] for i in lot) + HOUR
+    out: list[Segment] = []
+    days = 0
+
+    def add(kind: str, start: float, end: float) -> None:
+        out.append({"kind": kind, "start": start, "end": end})
+
+    if after is not None:
+        add("now", min(begins, after), after + HOUR)
+        if first - (after + HOUR) >= DAY:
+            add("gap", after + HOUR, first)
+            days += int((first - after - HOUR) // DAY)
+    add("back", first, last)
+    if before - last >= DAY:
+        add("gap", last, before)
+        days += int((before - last) // DAY)
+    add("now", before, max(now, before + HOUR))
+    return out, days
 
 
 class Rescue:
@@ -472,24 +515,34 @@ class Rescue:
         self._reading: tuple[str, asyncio.Task[Preview]] | None = None
         self._scan: Scan | None = None
         self._forget: CALLBACK_TYPE | None = None
+        self._share: float | None = None
 
     # ---- reading ---------------------------------------------------------
 
-    async def async_copies(self) -> Copies:
-        """The damaged copies there are."""
-        found = await self._c.hass.async_add_executor_job(copies, self._c.hass.config.config_dir)
-        return {"copies": found}
+    async def async_sources(self) -> rescue_sources.Sources:
+        """The files there are, the best one first."""
+        hass = self._c.hass
+        found = await hass.async_add_executor_job(
+            rescue_sources.find, hass.config.config_dir, str(get_instance(hass).db_url or "")
+        )
+        begins = await database.async_read(hass, _begins)
+        return {
+            "sources": rescue_sources.ranked(found, begins),
+            "begins": begins,
+            "free": int(self._c.data["disk"]["free"]),
+        }
 
     def _now_reading(self) -> tuple[str, asyncio.Task[Preview]] | None:
         """The copy being read; one whose answer is there no longer counts."""
         return None if self._reading is None or self._reading[1].done() else self._reading
 
-    def status(self) -> dict[str, str | None]:
+    def status(self) -> Waiting:
         """Which copy is being read, or was read and waits for a yes."""
         reading = self._now_reading()
         return {
             "reading": reading[0] if reading is not None else None,
             "read": self._scan["copy"]["name"] if self._scan is not None else None,
+            "share": self._share if reading is not None else None,
         }
 
     async def async_preview(self, name: str) -> Preview:
@@ -507,10 +560,13 @@ class Rescue:
                 raise HomeAssistantError("rescue_reading")
             return await asyncio.shield(task)
         raise_if_busy(self._c.lock)
+        # before the reading begins: a stop from now on is meant for it
+        self._stop.clear()
         task = self._c.hass.async_create_background_task(
             self._async_read(name), "storage_manager_rescue_read"
         )
         self._reading = (name, task)
+        self._share = None
 
         @callback
         def ended(done: asyncio.Task[Preview]) -> None:
@@ -527,7 +583,7 @@ class Rescue:
     async def _async_read(self, name: str) -> Preview:
         hass = self._c.hass
         config_dir = hass.config.config_dir
-        copy = next((c for c in (await self.async_copies())["copies"] if c["name"] == name), None)
+        copy = next((c for c in (await self.async_sources())["sources"] if c["name"] == name), None)
         if copy is None:
             raise HomeAssistantError("rescue_gone")
         if not (await self._c.async_schema())["ok"]:
@@ -540,17 +596,27 @@ class Rescue:
             self._keep()
             return {**self._scan["answer"], "free": int(self._c.data["disk"]["free"])}
         await self.async_forget()
-        self._stop.clear()
         path = Path(config_dir) / name
+        # names changed since then are followed
+        seen = copy["at"] if copy["kind"] == "corrupt" else copy["until"] or copy["at"]
+        readable = path
         try:
-            known = await hass.async_add_executor_job(salvage.read_meta, path)
-            wanted, matches, left = self._match(known, now, since, copy["damaged_at"])
+            if copy["kind"] == "file":
+                readable = await hass.async_add_executor_job(
+                    rescue_sources.prepare, path, work, self._stop, safety.MIN_FREE
+                )
+            known = await hass.async_add_executor_job(salvage.read_meta, readable)
+            wanted, matches, left = self._match(known, now, since, seen)
             found = await hass.async_add_executor_job(
-                salvage.collect, path, work, wanted, self._stop, safety.MIN_FREE
+                salvage.collect, readable, work, wanted, self._stop, safety.MIN_FREE, self._done
             )
         except salvage.SalvageError as err:
-            _LOGGER.warning("%s could not be read: %s", name, err)
+            if err.reason != "stopped":
+                _LOGGER.warning("%s could not be read: %s", name, err)
             raise HomeAssistantError(f"rescue_{err.reason}") from err
+        finally:
+            if readable != path:
+                await hass.async_add_executor_job(rescue_sources.drop, readable)
         firsts = await database.async_read(
             hass,
             lambda s: {
@@ -574,8 +640,8 @@ class Rescue:
         except salvage.SalvageError as err:
             raise HomeAssistantError(f"rescue_{err.reason}") from err
         shown = sorted(
-            shown_items(items),
-            key=lambda i: (i["statistic_id"] not in energy, -i["rows"], i["statistic_id"]),
+            shown_items(items, energy),
+            key=lambda i: (not i["energy"], -i["rows"], i["statistic_id"]),
         )
         rank = {line["statistic_id"]: n for n, line in enumerate(shown)}
         # the places of one statistic stay together, oldest first
@@ -583,6 +649,8 @@ class Rescue:
         names = {m["old_id"]: m["statistic_id"] for m in matches}
         left["old"] = [names[i] for i in found["older"] if i in names]
         hours = sum(i["rows"] for i in items)
+        begins = min((h["first"] for h in now.values() if h["first"] is not None), default=0.0)
+        segments, missing_days = timeline(items, begins, time.time())
         scan_id = work.stem
         need = self._space(hours)
         answer: Preview = {
@@ -590,12 +658,14 @@ class Rescue:
             **copy,
             "statistics": len(shown),
             "hours": hours,
-            "meters": len({i["statistic_id"] for i in items if i["sum"]}),
-            "energy": sum(i["statistic_id"] in energy for i in shown),
-            "converted": len({i["statistic_id"] for i in items if i["old_unit"] != i["unit"]}),
+            "meters": sum(i["meter"] for i in shown),
+            "energy": sum(i["energy"] for i in shown),
+            "converted": sum(i["converted"] for i in shown),
             "first": min((i["first"] for i in items), default=None),
             "last": max((i["last"] for i in items), default=None),
             "items": shown,
+            "timeline": segments,
+            "missing_days": missing_days,
             "left": {k: {"count": len(v), "names": sorted(v)} for k, v in left.items() if v},
             "lost": found["lost"],
             "open_end": found["open_end"],
@@ -615,6 +685,10 @@ class Rescue:
         }
         self._keep()
         return answer
+
+    def _done(self, share: float) -> None:
+        """How far the reading is (called from its thread)."""
+        self._share = share
 
     def _keep(self) -> None:
         """What was read stays for an hour from now."""
@@ -653,7 +727,7 @@ class Rescue:
         return since, energy, status
 
     def _match(
-        self, known: dict[int, salvage.Meta], now: dict[str, Here], since: Any, damaged_at: float
+        self, known: dict[int, salvage.Meta], now: dict[str, Here], since: Any, seen: float
     ) -> tuple[dict[int, tuple[float, float, bool]], list[Match], dict[str, list[str]]]:
         """Which statistic of the copy belongs to which one of now."""
         wanted: dict[int, tuple[float, float, bool]] = {}
@@ -666,7 +740,7 @@ class Rescue:
                 # its integration writes it with sums of its own
                 left["external"].append(old_name)
                 continue
-            name = undo.follow(self._c.store.data.renamed, old_name, damaged_at)
+            name = undo.follow(self._c.store.data.renamed, old_name, seen)
             here = now.get(name)
             if here is None or name in taken:
                 left["missing"].append(old_name)
@@ -789,6 +863,14 @@ class Rescue:
             with contextlib.suppress(HomeAssistantError):  # it was told to stop
                 await asyncio.shield(self._reading[1])
         await self.async_forget()
+
+    async def async_stop_reading(self) -> Waiting:
+        """End a reading the person no longer wants; what was read before it is gone too."""
+        if (reading := self._now_reading()) is not None:
+            self._stop.set()
+            with contextlib.suppress(HomeAssistantError):
+                await asyncio.shield(reading[1])
+        return self.status()
 
     def stop(self) -> None:
         """Home Assistant stops or the entry unloads: end after the current step."""

@@ -125,11 +125,11 @@ The SQL for this is in `database.py`, `undo.py` and the modules named. A repack 
 
 InfluxDB has steps of its own in `influx_keep.py`: a preview, an Undo file and a lock, but not the safety chain, which is about the recorder database.
 
-**Its own files** Storage Manager also removes: Undo files past 14 days or beyond 1 GB, and one that could not be finished (`undo.py`, `undo_service.py`), working copies of a rescue (`rescue.py`, `salvage.py`), its package files (`recorder_config.py`, `influx_filter.py`), and its stored data when the integration is removed (`__init__.py`).
+**Its own files** Storage Manager also removes: Undo files past 14 days or beyond 1 GB, and one that could not be finished (`undo.py`, `undo_service.py`), working copies of a rescue (`rescue.py`, `rescue_sources.py`, `salvage.py`), its package files (`recorder_config.py`, `influx_filter.py`), and its stored data when the integration is removed (`__init__.py`).
 
 ### Without a person
 
-These runs start by the clock (`__init__.py`). Each deletes only what a person set up before, and names it in the activity. One that deletes in the recorder database waits while that is damaged.
+These runs start by the clock (`timed_runs.py`). Each deletes only what a person set up before, and names it in the activity. One that deletes in the recorder database waits while that is damaged.
 
 | When | Run | When the database is damaged | In the activity |
 |---|---|---|---|

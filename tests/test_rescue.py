@@ -35,6 +35,7 @@ from sqlalchemy import create_engine, text
 from custom_components.storage_manager import (
     database,
     rescue,
+    rescue_sources,
     safety,
     salvage,
     sqlite_pages,
@@ -610,7 +611,7 @@ async def test_bring_back_and_undo(hass: HomeAssistant, copy: Path) -> None:
     now = start + 4 * HOUR
     old = (await _hours(hass, METER), await _hours(hass, TEMP))
 
-    assert [c["name"] for c in (await coordinator.async_rescue_copies())["copies"]] == [DAMAGED]
+    assert [c["name"] for c in (await coordinator.async_rescue_sources())["sources"]] == [DAMAGED]
     preview = await coordinator.async_rescue_preview(DAMAGED)
     assert preview["statistics"] == 2 and preview["meters"] == 1
     assert preview["hours"] == 800 - preview["lost"] > 600
@@ -1080,7 +1081,7 @@ async def test_the_answer_stays(hass: HomeAssistant, copy: Path) -> None:
     with patch.object(salvage, "collect", side_effect=AssertionError("read again")):
         again = await coordinator.async_rescue_preview(DAMAGED)
     # the panel sees it also after the page was left
-    assert coordinator.rescue_status() == {"reading": None, "read": DAMAGED}
+    assert coordinator.rescue_status() == {"reading": None, "read": DAMAGED, "share": None}
     assert again == {**first, "free": again["free"]}
     # hours imported in front: another gap to fill
     await _import_older(hass, start - 60 * HOUR)
@@ -1089,7 +1090,7 @@ async def test_the_answer_stays(hass: HomeAssistant, copy: Path) -> None:
     with pytest.raises(HomeAssistantError, match="rescue_expired"):
         await coordinator.async_rescue(first["id"])
     assert (await coordinator.async_rescue(changed["id"]))["done"]
-    assert coordinator.rescue_status() == {"reading": None, "read": None}
+    assert coordinator.rescue_status() == {"reading": None, "read": None, "share": None}
 
 
 async def test_what_stays_in_the_copy(hass: HomeAssistant) -> None:
@@ -1127,8 +1128,8 @@ async def test_renamed_since(hass: HomeAssistant, copy: Path) -> None:
     """An entity renamed after the damage gets its hours under the new id."""
     coordinator = (await setup_entry(hass)).runtime_data
     await _today(hass, "sensor.new_name")
-    damaged = (await coordinator.async_rescue_copies())["copies"][0]
-    coordinator.store.data.renamed = [[METER, "sensor.new_name", damaged["damaged_at"] + 5]]
+    damaged = (await coordinator.async_rescue_sources())["sources"][0]
+    coordinator.store.data.renamed = [[METER, "sensor.new_name", damaged["at"] + 5]]
     preview = await coordinator.async_rescue_preview(DAMAGED)
     assert {i["statistic_id"] for i in preview["items"]} == {"sensor.new_name", TEMP}
 
@@ -1382,8 +1383,8 @@ async def test_refusals(hass: HomeAssistant, copy: Path, hass_ws_client) -> None
         answer = await _ws(client, {"type": f"storage_manager/{command}", **data})
         return answer["error"]["message"]
 
-    listed = await _ws(client, {"type": "storage_manager/rescue_copies"})
-    assert listed["result"]["copies"][0]["name"] == DAMAGED
+    listed = await _ws(client, {"type": "storage_manager/rescue_sources"})
+    assert listed["result"]["sources"][0]["name"] == DAMAGED
     assert await error("rescue_preview", name="../secrets.yaml") == "rescue_gone"
     assert await error("rescue_statistics", scan="0" * 16) == "rescue_expired"
     hass.set_state(CoreState.starting)
@@ -1487,9 +1488,9 @@ def test_copies_by_damage(tmp_path: Path) -> None:
     (tmp_path / "home-assistant_v2.db.corrupt.2025-01-01T00:00:00+00:00").write_bytes(b"1")
     (tmp_path / "home-assistant_v2.db.corrupt.2025-13-41T00:00:00+00:00").write_bytes(b"22")
     (tmp_path / "home-assistant_v2.db.corrupt.folder").mkdir()
-    found = rescue.copies(str(tmp_path))
+    found = rescue_sources.ranked(rescue_sources.find(str(tmp_path), ""), None)
     assert [c["size"] for c in found] == [2, 1]
-    assert found[1]["damaged_at"] == 1735689600
+    assert found[1]["at"] == 1735689600
 
 
 def test_the_undo_file_says_what_was_added(tmp_path: Path) -> None:

@@ -64,7 +64,7 @@ The old file stays beside the new one as `storage_manager.yaml.bak` (`.bak1` and
 
 1. Look at **Database > Database health**. While the database is damaged, Storage Manager deletes nothing in it and holds your backups.
 2. If Home Assistant still runs with the damaged file, restore a backup from before the damage, then press **Check now** at the error check.
-3. If Home Assistant has already put the file aside and started an empty one, **Bring statistics back** on the same page fetches the hourly values from the damaged copy. Do this before you delete that copy under **Cleanup**. Sensors need a first full hour of new statistics before their old ones can come back.
+3. If Home Assistant has already put the file aside and started an empty one, **Bring old statistics back** on the same page fetches the hourly values from the damaged copy. Do this before you delete that copy under **Cleanup**. Sensors need a first full hour of new statistics before their old ones can come back.
 4. Look at the Energy dashboard and a long graph. When everything is right, delete the damaged copy; until then the backups from before the damage stay.
 
 ## Message: "There is no key" for small backups or `create_backup`

@@ -1769,6 +1769,8 @@ describe("statistics lead to actions (1.9)", () => {
         el._health = next;
       }, values);
       await set({});
+      await until(() => health.locator(".hs-tiles").count(), 0, "all is well: folded");
+      await health.locator(".fold-toggle").click();
       assert.deepEqual(await tiles(), ["6 checks, all is well"]);
       assert.match(await health.locator(".hs-intro").textContent(), /Nothing to do right now/);
       assert.match(await health.locator(".checks-more").textContent(), /See all 6 checks/);
@@ -7134,144 +7136,260 @@ describe("2.1: full review", () => {
     }
   });
 
-  test("statistics come back from a damaged copy: choose, read, look, bring back", async () => {
+  const rescueWait = (page) => page.evaluate(() => { window.__rescueWait = new Promise((done) => (window.__rescueDone = done)); });
+  const rescueIs = (page, rescue) => page.evaluate((r) => {
+    const host = document.querySelector("storage-manager-panel");
+    host._rescueWaits = undefined;
+    host._overview = { ...host._overview, rescue: r };
+  }, rescue);
+
+  test("old statistics come back: choose, read, look, bring back", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
       await tab(page, panel, "cleanup");
       const toggle = panel.locator("#sec-files .fold-toggle");
       if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-      const row = panel.locator("#sec-files .list-row", { hasText: "Corrupt database copies" });
-      const button = row.getByRole("button", { name: "Bring statistics back" });
+      const button = panel.locator("#sec-files .list-row", { hasText: "Corrupt database copies" }).locator(".rescue-open");
       const dialog = panel.locator(".dialog");
       const calls = (type) => page.evaluate((x) => window.__calls.filter((c) => c.type.endsWith(x)), type);
-
-      await button.click();
-      assert.equal(await dialog.locator("input[type=radio]").count(), 2);
-      assert.equal((await calls("rescue_preview")).length, 0, "nothing is read before the button");
-      await dialog.locator("input[type=radio]").nth(1).check();
-      await dialog.getByRole("button", { name: "Read the copy" }).click();
-      await dialog.locator(".rescue-found").waitFor();
-      assert.equal((await calls("rescue_preview"))[0].name, "home-assistant_v2.db.corrupt.2026-03-02");
-      const text = await dialog.textContent();
-      assert.match(text, /512,345 hourly values for 61 statistics/);
-      assert.match(text, /at most 57 hourly values/);
-      assert.match(text, /because the entity is gone: 3\.\s*sensor\.old_plug/);
-      assert.match(text, /Converted to the unit of today: 2\./);
-      assert.match(text, /Older than what you keep, and therefore left out: 1\.\s*sensor\.meter_1/);
-      assert.match(text, /from 1\/1\/24 to/);
+      const press = (name) => dialog.getByRole("button", { name, exact: true }).click();
       await page.addScriptTag({ content: AXE });
-      const found = await page.evaluate(async () => {
+      const axe = async (when) => assert.deepEqual(await page.evaluate(async () => {
         const box = document.querySelector("storage-manager-panel").renderRoot.querySelector(".dialog");
         const result = await window.axe.run(box, { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
         return result.violations.map((v) => v.id);
-      });
-      assert.deepEqual(found, [], "axe on what was found");
-      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
-      await dialog.getByRole("button", { name: "Bring back" }).click();
-      await panel.locator(".dialog", { hasText: "are back" }).waitFor();
-      assert.equal((await calls("rescue_statistics"))[0].scan, "0123456789abcdef");
-      // from here straight to its Undo, which asks first
-      await dialog.getByRole("button", { name: "Undo" }).click();
-      await until(async () => (await calls("undo_preview")).at(-1)?.undo_id, "9-rescue", "the Undo asked for");
-      await dialog.getByRole("button", { name: "Cancel" }).click();
+      }), [], `axe: ${when}`);
+      const shot = async (name) => process.env.SHOTS && dialog.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
 
-      // too little room, then nothing found: there is no yes to give
-      for (const [answer, words] of [[{ free: 1e8 }, /free/i], [{ hours: 0, statistics: 0, items: [] }, /nothing that is missing/]]) {
-        await page.evaluate((a) => { window.__rescue = a; window.__copies = [{ name: "x", size: 1, damaged_at: 1 }]; }, answer);
-        await page.evaluate(() => {
-          const host = document.querySelector("storage-manager-panel");
-          host._overview = { ...host._overview, rescue: { reading: null, read: null } };
-        });
-        await row.locator(".rescue-open").click();
-        assert.equal(await dialog.locator("input[type=radio]").count(), 0);
-        await dialog.getByRole("button", { name: "Read the copy" }).click();
-        await until(async () => words.test(await dialog.textContent()), true, "the answer");
-        assert.equal(await dialog.getByRole("button", { name: "Bring back" }).count(), 0);
-        await dialog.getByRole("button", { name: "Close" }).click();
+      assert.equal(await button.textContent(), "Bring statistics back");
+      await button.click();
+      await dialog.getByText("Bring back from where?").first().waitFor();
+      const sources = dialog.locator("input[type=radio]");
+      assert.equal(await sources.count(), 2);
+      assert.match(await dialog.textContent(), /joins up/);
+      assert.match(await dialog.textContent(), /before-the-move\.db[^]*days missing after it: 19/);
+      assert.match(await dialog.textContent(), /up to 7\d\d MB/);
+      for (const box of await dialog.locator("label.rescue-source").all()) assert.ok((await box.boundingBox()).height >= 44);
+      for (const box of await sources.all()) assert.ok((await box.boundingBox()).width >= 24);
+      await axe("where from");
+      await shot("source");
+      await sources.nth(1).check();
+      await until(async () => /up to 2\d\d(\.\d)? MB/.test(await dialog.textContent()), true, "the room the other one needs");
+      assert.equal((await calls("rescue_preview")).length, 0, "nothing is read before the button");
+      await press("Read");
+      await dialog.locator(".rescue-strip").waitFor();
+      assert.equal((await calls("rescue_preview"))[0].name, "before-the-move.db");
+      const text = await dialog.textContent();
+      assert.match(text, /This comes back/);
+      assert.match(text, /comes back: 1\/1\/24/);
+      assert.match(text, /Days that stay empty: 19/);
+      assert.match(text, /512,345\s*Hourly values/);
+      assert.match(text, /at most 57 hourly values/);
+      assert.match(text, /because the entity is gone: 3\.\s*sensor\.old_plug/);
+      assert.match(text, /Older than what you keep, and therefore left out: 1\.\s*sensor\.meter_1/);
+      const fold = (name) => dialog.locator("details", { hasText: name }).first();
+      for (const [name, count] of [["On the Energy dashboard", 4], ["Converted to the unit", 2], ["Meters run on", 12], ["All that get", 61]]) {
+        assert.ok((await fold(name).locator("summary").boundingBox()).height >= 43.5, name);
+        assert.match(await fold(name).locator("summary").textContent(), new RegExp(`${count}\\s*$`));
+        assert.equal(await fold(name).locator("li").count(), count, name);
       }
+      await shot("result");
+      await fold("Meters run on").locator("summary").click();
+      await axe("what comes back");
+      await press("Bring back");
+      await panel.locator(".dialog", { hasText: "Old statistics are back" }).waitFor();
+      assert.equal((await calls("rescue_statistics"))[0].scan, "0123456789abcdef");
+      assert.match(await dialog.textContent(), /Days still missing: 19/);
+      assert.ok(await dialog.getByRole("button", { name: "See the Energy dashboard" }).count());
+      await axe("done");
+      await shot("done");
+      // the days still missing from another source, without looking for the way in
+      await dialog.locator(".rescue-fill").click();
+      await dialog.getByText("Bring back from where?").first().waitFor();
+      await press("Read");
+      await dialog.locator(".rescue-strip").waitFor();
+      assert.doesNotMatch(await dialog.textContent(), /stay empty/, "this one joins up");
+      await press("Bring back");
+      await panel.locator(".dialog", { hasText: "Old statistics are back" }).waitFor();
+      // from here straight to its Undo, which asks first
+      await dialog.locator(".rescue-undo").click();
+      await until(async () => (await calls("undo_preview")).at(-1)?.undo_id, "9-rescue", "the Undo asked for");
+      await press("Cancel");
+
+      // stopped half way: the rest can be read again
+      await page.evaluate(() => (window.__rescued = { done: false, changed: 2 }));
+      await rescueIs(page, { reading: null, read: null });
+      await button.click();
+      await press("Read");
+      await dialog.locator(".rescue-strip").waitFor();
+      await press("Bring back");
+      await panel.locator(".dialog", { hasText: "Stopped before the end" }).waitFor();
+      assert.match(await dialog.textContent(), /Changed since the preview and therefore left out: 2/);
+      await press("Close");
       assert.deepEqual(errors, []);
     } finally {
       await close();
     }
   });
 
-  test("a damaged copy: found in the database health, read on while the dialog is closed", async () => {
+  test("old statistics: what stands in the way is said, with the next step", async () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
       await tab(page, panel, "database");
-      const health = panel.locator("#sec-health");
-      const button = health.locator(".rescue-open");
-      await button.waitFor();
-      assert.match(await health.textContent(), /Old damaged database found/);
-      assert.equal(await button.textContent(), "Bring statistics back");
+      const button = panel.locator("#sec-rescue .rescue-open");
       const dialog = panel.locator(".dialog");
-      const wait = () => page.evaluate(() => { window.__rescueWait = new Promise((done) => (window.__rescueDone = done)); });
+      const press = (name) => dialog.getByRole("button", { name, exact: true }).click();
+      // without a damaged database it is a folded line
+      const unfold = async () => {
+        const toggle = panel.locator("#sec-rescue .fold-toggle");
+        if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+      };
+      const one = { kind: "file", name: "old.db", size: 1e9, at: 1790000000, until: null, short: null, need: 2.5e8 };
+      const ask = async (answer = {}) => {
+        await page.evaluate((a) => { window.__sources = { sources: [a.one] }; window.__rescue = a.answer; }, { one, answer });
+        await rescueIs(page, { reading: null, read: null });
+        await unfold();
+        await button.click();
+        await dialog.getByText("Last changed on").waitFor();
+        assert.equal(await dialog.locator("input[type=radio]").count(), 0, "one source is no choice");
+        await press("Read");
+      };
+
+      // too little room to write it
+      await ask({ free: 1e8 });
+      await dialog.locator(".warn-text", { hasText: "free" }).waitFor();
+      assert.equal(await dialog.getByRole("button", { name: "Bring back" }).count(), 0);
+      await press("Close");
+
+      // everything is there, or nothing of it fits
+      await ask({ hours: 0, statistics: 0, items: [], timeline: [], left: {} });
+      await dialog.getByText("Nothing is missing here").waitFor();
+      await press("Another source");
+      await dialog.getByText("Bring back from where?").first().waitFor();
+      await press("Cancel");
+      await ask({ hours: 0, statistics: 0, items: [], timeline: [] });
+      await dialog.getByText("Nothing to bring back in it").waitFor();
+      assert.match(await dialog.textContent(), /Does not come back\s*4/);
+      await press("Close");
+
+      // no room to read it: the way to make some
+      await page.evaluate(() => (window.__rescueFails = "rescue_no_space"));
+      await ask();
+      await dialog.getByText("Too little space").waitFor();
+      await press("Make room");
+      await until(() => page.evaluate(() => document.querySelector("storage-manager-panel")._tab), "cleanup", "the files to clean");
+      await tab(page, panel, "database");
+      // it cannot be read at all
+      await page.evaluate(() => (window.__rescueFails = "rescue_unreadable"));
+      await ask();
+      await dialog.locator(".warn-text", { hasText: "too badly damaged" }).waitFor();
+      await press("Close");
+
+      // no source at all
+      await page.evaluate(() => (window.__sources = { sources: [] }));
+      await unfold();
+      await button.click();
+      await dialog.getByText("No source found").waitFor();
+      await page.evaluate(() => (window.__sources = undefined));
+      await press("Search again");
+      await dialog.locator("input[type=radio]").first().waitFor();
+      await press("Cancel");
+
+      // the database of now comes first
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const database = { ...host._overview.data.database, integrity: { result: "corrupt" } };
+        host._overview = { ...host._overview, data: { ...host._overview.data, database } };
+      });
+      await unfold();
+      await button.click();
+      await dialog.getByText("Repair the database first").waitFor();
+      await press("To the repair");
+      await until(() => dialog.count(), 0, "the dialog gone");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("old statistics: its section opens after a loss, and the reading goes on without the dialog", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      const section = panel.locator("#sec-rescue");
+      const button = section.locator(".rescue-open");
+      await button.waitFor();
+      assert.match(await section.textContent(), /Damaged database from[^]*found/);
+      assert.match(await section.textContent(), /before: missing/);
+      assert.equal(await button.textContent(), "Bring back");
+      if (process.env.SHOTS) await section.screenshot({ path: `${process.env.SHOTS}/section.png` });
+      const dialog = panel.locator(".dialog");
+      const press = (name) => dialog.getByRole("button", { name, exact: true }).click();
       const start = async () => {
         await button.click();
-        for (const box of await dialog.locator("fieldset.move-pick label").all()) assert.ok((await box.boundingBox()).height >= 44);
-        for (const box of await dialog.locator("input[type=radio]").all()) assert.ok((await box.boundingBox()).width >= 24);
-        await dialog.getByRole("button", { name: "Read the copy" }).click();
+        await press("Read");
         await dialog.getByText("You can leave the page").waitFor();
       };
-      await wait();
+      await rescueWait(page);
       await start();
       assert.equal(await dialog.getByRole("button", { name: "Bring back" }).count(), 0);
-      await dialog.getByRole("button", { name: "Close" }).click();
+      await until(() => dialog.locator("[role=progressbar]").getAttribute("aria-valuenow"), "62", "how far it is");
+      if (process.env.SHOTS) await dialog.screenshot({ path: `${process.env.SHOTS}/wait.png` });
+      await press("Close");
       await until(async () => button.textContent(), "Reading …", "the button while reading");
       // back to it, and away again
       await button.click();
       await dialog.getByText("You can leave the page").waitFor();
-      await dialog.getByRole("button", { name: "Close" }).click();
+      await press("Close");
       await page.evaluate(() => window.__rescueDone());
-      await panel.locator(".toast", { hasText: "The damaged copy is read" }).waitFor();
+      await panel.locator(".toast", { hasText: "The old database is read" }).waitFor();
       assert.equal(await dialog.count(), 0, "not forced on anyone");
       assert.equal(await button.textContent(), "See the result");
+      assert.match(await section.textContent(), /Read: Damaged database/);
       await button.click();
-      await dialog.locator(".rescue-found").waitFor();
-      const list = dialog.locator("details", { hasText: "Which statistics" });
-      await list.locator("summary").click();
-      assert.equal(await list.locator("li").count(), 61, "all of them");
-      await list.locator("summary").click();
-      for (const line of await dialog.locator("summary").all()) assert.ok((await line.boundingBox()).height >= 43.5);
-      await dialog.getByRole("button", { name: "Cancel" }).click();
-      // the result waits until it is used; another copy can be read instead
-      assert.equal(await button.textContent(), "See the result");
+      await dialog.locator(".rescue-strip").waitFor();
+      await press("Cancel");
       // the page left and opened again: the server says how far it is
-      await page.evaluate(() => {
-        const host = document.querySelector("storage-manager-panel");
-        host._rescueWaits = undefined;
-        host._overview = { ...host._overview, rescue: { reading: "home-assistant_v2.db.corrupt.2026-03-02", read: null } };
-      });
+      await rescueIs(page, { reading: "home-assistant_v2.db.corrupt.2026-10-01", read: null });
       await until(async () => button.textContent(), "Reading …", "after coming back");
       await button.click();
-      await dialog.locator(".rescue-found").waitFor();
-      assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("rescue_preview")).at(-1).name), "home-assistant_v2.db.corrupt.2026-03-02");
-      await dialog.getByRole("button", { name: "Read another copy" }).click();
-      await dialog.getByRole("button", { name: "Read the copy" }).waitFor();
-      await dialog.getByRole("button", { name: "Cancel" }).click();
-      await page.evaluate(() => {
-        const host = document.querySelector("storage-manager-panel");
-        host._overview = { ...host._overview, rescue: { reading: null, read: null } };
-      });
+      await dialog.locator(".rescue-strip").waitFor();
+      assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("rescue_preview")).at(-1).name), "home-assistant_v2.db.corrupt.2026-10-01");
+      await press("Another source");
+      await dialog.getByRole("button", { name: "Read", exact: true }).waitFor();
+      await press("Cancel");
+
+      // no longer wanted: stopped, and it can begin anew
+      await rescueIs(page, { reading: null, read: null });
+      await rescueWait(page);
+      await start();
+      await press("Stop");
+      await panel.locator(".toast", { hasText: "Reading was stopped" }).waitFor();
+      assert.equal(await dialog.count(), 0);
+      assert.equal(await button.textContent(), "Bring back");
 
       // left open: the answer comes into it, and the focus stays inside
-      await wait();
+      await rescueWait(page);
       await start();
       await page.evaluate(() => window.__rescueDone());
-      await dialog.locator(".rescue-found").waitFor();
+      await dialog.locator(".rescue-strip").waitFor();
       await until(() => page.evaluate(() => {
         const root = document.querySelector("storage-manager-panel").renderRoot;
         return !!root.activeElement && root.querySelector(".dialog").contains(root.activeElement);
       }), true, "the focus");
-      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await press("Cancel");
 
-      // no damaged copy, no hint
+      // nothing lost: one folded line, still the same way in
+      await rescueIs(page, { reading: null, read: null });
       await page.evaluate(() => {
         const host = document.querySelector("storage-manager-panel");
-        const files = { ...host._overview.data.files, hogs: [] };
-        host._overview = { ...host._overview, data: { ...host._overview.data, files } };
+        host._sources = { ...host._sources, begins: 1704067200 };
       });
-      await until(() => button.count(), 0, "the hint gone");
+      await until(() => button.count(), 0, "folded");
+      assert.match(await section.textContent(), /Hourly values from 1\/1\/24/);
+      await section.locator(".fold-toggle").click();
+      await button.waitFor();
+      assert.doesNotMatch(await section.textContent(), /missing:|Damaged database/);
       assert.deepEqual(errors, []);
     } finally {
       await close();

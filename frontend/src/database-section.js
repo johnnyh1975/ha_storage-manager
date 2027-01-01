@@ -26,7 +26,7 @@ const HA_DEFAULT_KEEP_DAYS = 10;
 // the full list starts short: the biggest first, more on request
 export const FIRST = 15;
 // sections of the Database tab that fold; open by default: none of them
-export const FOLDS = ["health", "dead", "switched_off", "unused", "events", "settings", "influx", "influx-archive", "influx-keep", "grafana", "files"];
+export const FOLDS = ["health", "rescue", "dead", "switched_off", "unused", "events", "settings", "influx", "influx-archive", "influx-keep", "grafana", "files"];
 // sections and the area they live in since 2.0 (the rest is in Database)
 export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", files: "cleanup", inbox: "rules", settings: "rules", "influx-keep": "rules" };
 const INBOX_SHOWN = 3;
@@ -421,6 +421,7 @@ export const DatabaseSection = (Base) =>
           ? html`<div class="card"><p class="muted">${t("analysis_needed")}</p></div>`
           : this._renderFill(ent)}
         ${this._renderDbHealth()}
+        ${this._renderRescue()}
         ${this._renderEffect(ent)}
         ${this._renderHeatmap()}
         ${this._window.renderResult()}
