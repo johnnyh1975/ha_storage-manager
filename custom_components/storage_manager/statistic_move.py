@@ -617,6 +617,139 @@ def _own_error(err: HomeAssistantError) -> HomeAssistantError:
     return cause if isinstance(cause, HomeAssistantError) else err
 
 
+class _Run:
+    """One confirmed move: made safe, written on the recorder thread and logged."""
+
+    def __init__(
+        self,
+        coordinator: StorageCoordinator,
+        statistic_id: str,
+        target: str,
+        facts: Target | None,
+        expect: dict[str, Any] | None,
+    ) -> None:
+        self._c = coordinator
+        self.statistic_id = statistic_id
+        self.target = target
+        self.facts = facts
+        self.expect = expect
+        self.undo_info: undo.Saved | None = None
+        # the full backup the safety chain made
+        self.backup: str | None = None
+        self.results: list[Done] = []
+        # the entry written when the caller is cut short (Home Assistant
+        # stopping): the write may still commit afterwards
+        self.cut: list[LogEntry] = []
+
+    async def async_make_safe(self) -> None:
+        """Run the safety chain and write the undo file; raises safety.SafetyError."""
+        planned = self._c.undo_files.planned(["statistics"])
+        chain = await self._c.async_safety(skip_backup=planned, delete_bytes=0, backup_needed=True)
+        if planned:
+            spec = undo.Spec(statistics=sorted({self.statistic_id, self.target}))
+            self.undo_info = await self._c.undo_files.async_protect(spec, 0, False, chain)
+        if made := chain["backup"]:
+            self.backup = made["name"]
+
+    def _way_back(self) -> dict[str, Any]:
+        """What the activity notes to take the move back with."""
+        if self.undo_info is not None:
+            return {"undo": self.undo_info}
+        return {"backup": self.backup} if self.backup is not None else {}
+
+    @callback
+    def _written(self, done: Done) -> None:
+        """Keep what Undo needs to move back, also when the caller is gone."""
+        store = self._c.store
+        forever = store.data.stats_forever
+        if self.statistic_id in forever and self.target not in forever:
+            # "keep forever" goes along; the old one keeps it for an Undo
+            store.data.stats_forever = sorted([*forever, self.target])
+            self._c.entity_refs.remember()
+        for entry in self.cut:
+            entry["details"]["moved"] = _moved(done)
+            entry["details"]["rows"] = int(done["old"]["rows"])
+        if self.cut:
+            # saved now: when Home Assistant is stopping, a delayed
+            # save could come after its final write
+            self._c.hass.async_create_task(store.async_flush(), eager_start=True)
+
+    def _job(self, instance: Any) -> None:
+        """The write itself, on the recorder thread."""
+
+        def write(session: Session) -> Done:
+            done = move(
+                session, self.statistic_id, self.target, time.time(), self.facts, self.expect
+            )
+            forget_latest_rows(
+                instance.hass, session, [done["old_metadata_id"], done["target_metadata_id"]]
+            )
+            return done
+
+        done = database.run_write(instance, write)
+        self.results.append(done)
+        try:
+            undo.reset_caches(instance)
+        except Exception:
+            # written and committed: the move stands, with its
+            # Undo; only the recorder's caches may be stale
+            _LOGGER.warning("Caches not reset after the move", exc_info=True)
+        instance.hass.loop.call_soon_threadsafe(self._written, done)
+
+    async def async_write(self) -> str | None:
+        """Write the move; the reason when what was confirmed no longer holds."""
+        store = self._c.store
+        # a restart in the write keeps the Undo reachable ("interrupted")
+        note = {"statistic_id": self.statistic_id, "target": self.target, **self._way_back()}
+        # old hours come to the target: the sweep must not clear them
+        store.data.stats_off_sweep.pop(self.target, None)
+        await store.async_mark_running(ACTION, note)
+        try:
+            if not await async_run_on_recorder(self._c.hass, self._job):  # pragma: no cover
+                raise HomeAssistantError("move_unavailable")
+        except HomeAssistantError as err:
+            await self._async_not_written()
+            own = _own_error(err)
+            reason = str(own)
+            if reason.startswith("move_") and reason[5:] in BLOCK_REASONS:
+                # changed while the backup ran: what was confirmed does not hold
+                return reason[5:]
+            raise own from None
+        except BaseException as err:
+            self._cut_short(note, err)
+            raise
+        # cleared with the entry logged next: one write, never neither
+        store.data.running = None
+        return None
+
+    async def _async_not_written(self) -> None:
+        """Nothing was written: the undo file has nothing to undo."""
+        await self._c.store.async_clear_running()
+        if self.undo_info is not None:
+            path = undo.path_for(self._c.hass.config.config_dir, self.undo_info["id"])
+            await self._c.hass.async_add_executor_job(Path.unlink, path, True)
+
+    def _cut_short(self, note: dict[str, Any], err: BaseException) -> None:
+        """Log the move with its Undo although its end is not known.
+
+        The write may have run: cancelled while Home Assistant stops, or failed
+        in an unexpected way.
+        """
+        store = self._c.store
+        store.data.running = None
+        store.log(ACTION, 0, {**note, "failed": str(err)[:200] or type(err).__name__})
+        self.cut.append(store.data.history[-1])
+        if self.results:
+            self._written(self.results[-1])
+        store.schedule_save()
+
+    def log(self) -> None:
+        """Note the finished move in the activity."""
+        done = self.results[-1]
+        details = {"moved": _moved(done), "rows": int(done["old"]["rows"]), **self._way_back()}
+        self._c.store.log(ACTION, 0, details)
+
+
 class StatisticMove:
     """Successors for a statistic whose sensor is gone, and the move itself."""
 
@@ -673,6 +806,35 @@ class StatisticMove:
         if not dry_run:
             raise_if_busy(self._c.lock)
         facts = target_facts(hass.states.get(target))
+        preview = await self._async_preview(statistic_id, target, facts)
+        if dry_run or preview["blocked"]:
+            return preview
+        if expect is not None and not _as_expected(preview, expect):
+            return {**preview, "blocked": "changed"}
+        schema = await self._c.async_schema()
+        if not schema["ok"]:
+            raise HomeAssistantError("schema_unknown")
+        run = _Run(self._c, statistic_id, target, facts, expect)
+        async with self._c.lock:
+            self._c.set_busy("move_statistic")
+            try:
+                try:
+                    await run.async_make_safe()
+                except safety.SafetyError as err:
+                    # a step of the safety chain or the undo file: explained, nothing moved
+                    return {**preview, "blocked": err.reason, "detail": err.detail}
+                if changed := await run.async_write():
+                    return {**preview, "blocked": changed}
+            finally:
+                self._c.set_busy(None)
+        run.log()
+        self._c.schedule_reanalysis()
+        await self._c.async_refresh()
+        return {**preview, "done": True, "undo": run.undo_info}
+
+    async def _async_preview(self, statistic_id: str, target: str, facts: Target | None) -> Preview:
+        """What the move would do, or why it cannot."""
+        hass = self._c.hass
         now = time.time()
         planning: Plan = await database.async_read(
             hass, lambda s: plan(s, statistic_id, target, now, facts)
@@ -688,125 +850,7 @@ class StatisticMove:
             preview["energy"] = statistic_id in await usage_mod.async_energy_statistics(hass)
         except Exception:  # noqa: BLE001 - only a hint in the preview
             _LOGGER.debug("Energy dashboard statistics not readable", exc_info=True)
-        if dry_run or preview["blocked"]:
-            return preview
-        if expect is not None and not _as_expected(preview, expect):
-            return {**preview, "blocked": "changed"}
-        schema = await self._c.async_schema()
-        if not schema["ok"]:
-            raise HomeAssistantError("schema_unknown")
-        async with self._c.lock:
-            self._c.set_busy("move_statistic")
-            try:
-                planned = self._c.undo_files.planned(["statistics"])
-                try:
-                    safety_result = await self._c.async_safety(
-                        skip_backup=planned, delete_bytes=0, backup_needed=True
-                    )
-                except safety.SafetyError as err:
-                    return {**preview, "blocked": err.reason, "detail": err.detail}
-                undo_info = None
-                if planned:
-                    spec = undo.Spec(statistics=sorted({statistic_id, target}))
-                    try:
-                        undo_info = await self._c.undo_files.async_protect(
-                            spec, 0, False, safety_result
-                        )
-                    except safety.SafetyError as err:
-                        # like a failed safety step: explained, nothing moved
-                        return {**preview, "blocked": err.reason, "detail": err.detail}
-                results: list[Done] = []
-                # the entry written when the caller is cut short (Home Assistant
-                # stopping): the write may still commit afterwards
-                cut: list[LogEntry] = []
-
-                @callback
-                def written(done: Done) -> None:
-                    # what Undo needs to move back, also when the caller is gone
-                    forever = self._c.store.data.stats_forever
-                    if statistic_id in forever and target not in forever:
-                        # "keep forever" goes along; the old one keeps it for an Undo
-                        self._c.store.data.stats_forever = sorted([*forever, target])
-                        self._c.entity_refs.remember()
-                    for entry in cut:
-                        entry["details"]["moved"] = _moved(done)
-                        entry["details"]["rows"] = int(done["old"]["rows"])
-                    if cut:
-                        # saved now: when Home Assistant is stopping, a delayed
-                        # save could come after its final write
-                        self._c.hass.async_create_task(
-                            self._c.store.async_flush(), eager_start=True
-                        )
-
-                def job(instance: Any) -> None:
-                    def write(session: Session) -> Done:
-                        done = move(session, statistic_id, target, time.time(), facts, expect)
-                        forget_latest_rows(
-                            instance.hass,
-                            session,
-                            [done["old_metadata_id"], done["target_metadata_id"]],
-                        )
-                        return done
-
-                    done = database.run_write(instance, write)
-                    results.append(done)
-                    try:
-                        undo.reset_caches(instance)
-                    except Exception:
-                        # written and committed: the move stands, with its
-                        # Undo; only the recorder's caches may be stale
-                        _LOGGER.warning("Caches not reset after the move", exc_info=True)
-                    instance.hass.loop.call_soon_threadsafe(written, done)
-
-                # a restart in the write keeps the Undo reachable ("interrupted")
-                note: dict[str, Any] = {"statistic_id": statistic_id, "target": target}
-                if undo_info is not None:
-                    note["undo"] = undo_info
-                elif made := safety_result["backup"]:
-                    note["backup"] = made["name"]
-                # old hours come to the target: the sweep must not clear them
-                self._c.store.data.stats_off_sweep.pop(target, None)
-                await self._c.store.async_mark_running(ACTION, note)
-                try:
-                    if not await async_run_on_recorder(hass, job):  # pragma: no cover
-                        raise HomeAssistantError("move_unavailable")
-                except HomeAssistantError as err:
-                    await self._c.store.async_clear_running()
-                    # nothing was written: the undo file has nothing to undo
-                    if undo_info is not None:
-                        path = undo.path_for(hass.config.config_dir, undo_info["id"])
-                        await hass.async_add_executor_job(Path.unlink, path, True)
-                    own = str(_own_error(err))
-                    if own.startswith("move_") and own[5:] in BLOCK_REASONS:
-                        # changed while the backup ran: what was confirmed does not hold
-                        return {**preview, "blocked": own[5:]}
-                    raise _own_error(err) from None
-                except BaseException as err:
-                    # the write may have run (cancelled while Home Assistant
-                    # stops, or failed in an unexpected way): logged with its Undo
-                    self._c.store.data.running = None
-                    self._c.store.log(
-                        ACTION, 0, {**note, "failed": str(err)[:200] or type(err).__name__}
-                    )
-                    cut.append(self._c.store.data.history[-1])
-                    if results:
-                        written(results[-1])
-                    self._c.store.schedule_save()
-                    raise
-                # cleared with the entry logged below: one write, never neither
-                self._c.store.data.running = None
-            finally:
-                self._c.set_busy(None)
-        result = results[-1]
-        details: dict[str, Any] = {"moved": _moved(result), "rows": int(result["old"]["rows"])}
-        if undo_info is not None:
-            details["undo"] = undo_info
-        elif made := safety_result["backup"]:
-            details["backup"] = made["name"]
-        self._c.store.log(ACTION, 0, details)
-        self._c.schedule_reanalysis()
-        await self._c.async_refresh()
-        return {**preview, "done": True, "undo": undo_info}
+        return preview
 
     async def async_revert(self, entry: LogEntry | None) -> undo.Rows:
         """Undo a move logged in the history, once."""
