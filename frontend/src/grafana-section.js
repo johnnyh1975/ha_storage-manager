@@ -132,12 +132,12 @@ export const GrafanaSection = (Base) =>
     _grafanaRemove(r) {
       const t = this.t;
       const stays = [...(r.app ? ["graf_stays_app"] : r.access ? ["graf_stays_own"] : []), "graf_stays_source", "graf_stays_boards"];
-      this._dialog = {
+      this._state.ask({
         title: t("graf_remove_title"),
         body: html`<p>${t("graf_remove_text")}</p><b>${t("graf_stays")}</b><ul>${stays.map((key) => html`<li>${t(key)}</li>`)}</ul>`,
         confirm: t("graf_remove"),
         action: async () => {
-          this._working = "grafana";
+          this._state.begin("grafana");
           try {
             const status = await this._ws("grafana_remove");
             this._grafanaClose();
@@ -146,10 +146,10 @@ export const GrafanaSection = (Base) =>
           } catch (err) {
             this._showToast(this._errorText(err));
           } finally {
-            this._working = null;
+            this._state.end();
           }
         },
-      };
+      });
     }
 
     // ------------------------------------------------------------ opening

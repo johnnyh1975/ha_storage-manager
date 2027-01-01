@@ -206,7 +206,7 @@ export const BackupsSection = (Base) =>
 
     async _keepBackup(b, keep) {
       this._keeping = { id: b.backup_id, keep }; // the box shows the click while it is saved
-      this._working = "keep";
+      this._state.begin("keep");
       try {
         this._backups = await this._ws("keep_backup", { backup_id: b.backup_id, keep });
         this._bkChanged = b.backup_id;
@@ -216,7 +216,7 @@ export const BackupsSection = (Base) =>
         this._showToast(this._errorText(err));
       } finally {
         this._keeping = null;
-        this._working = null;
+        this._state.end();
       }
       // its box was disabled meanwhile, or a dialog was open over it
       await this.updateComplete;
@@ -231,7 +231,7 @@ export const BackupsSection = (Base) =>
       const t = this.t;
       const names = (ids) => ids.map((a) => this._agentName(a)).join(", ");
       this._yes = false;
-      this._dialog = {
+      this._state.ask({
         title: t("bk_unkeep_title"),
         body: () => html`<p class="muted copy-intro">${t(small ? "bk_unkeep_small" : "bk_unkeep_plan")} ${t("bk_unkeep_else")}</p>
           ${this._tiles({ gone: b.local_size, goneLabel: small ? undefined : "del_here",
@@ -245,7 +245,7 @@ export const BackupsSection = (Base) =>
         disabled: true,
         wait: t("copy_yes_wait"),
         action: () => this._keepBackup(b, false),
-      };
+      });
     }
 
     _renderBackupList() {

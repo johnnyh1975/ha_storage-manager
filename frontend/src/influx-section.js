@@ -392,7 +392,7 @@ export const InfluxSection = (Base) =>
 
     /** One command that answers with the new state. */
     async _influxDo(type, data) {
-      this._working = "influx";
+      this._state.begin("influx");
       try {
         this._influx = await this._ws(type, data);
         return true;
@@ -400,18 +400,18 @@ export const InfluxSection = (Base) =>
         this._showToast(this._errorText(err));
         return false;
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
 
     _influxStop() {
       const t = this.t;
-      this._dialog = {
+      this._state.ask({
         title: t("influx_stop_title"),
         body: html`<p>${t("influx_stop_text")}</p>`,
         confirm: t("influx_stop"),
         action: () => this._influxDo("influx_copy", { on: false }),
-      };
+      });
     }
 
     // ------------------------------------------------------------- choice
@@ -466,7 +466,7 @@ export const InfluxSection = (Base) =>
             ? t("influx_count", { entities: number(shown.entities, this.lang), all: number(total.entities, this.lang), statistics: number(shown.statistics, this.lang) })
             : nothing}</div></div>`;
       };
-      this._dialog = {
+      this._state.ask({
         title: t(own_filter ? "influx_copy_choose" : "influx_choose_title"),
         body: () => html`<p>${t(own_filter ? "influx_copy_choose_text" : "influx_choose_text")}</p>
           <div class="segmented" role="group" aria-label=${t("influx_choose_title")}>${how("all", t("influx_all"))}${how("chosen", t("influx_only"))}</div>
@@ -496,7 +496,7 @@ export const InfluxSection = (Base) =>
           this._showToast(t("influx_choose_saved"));
           this._loadInfluxList();
         },
-      };
+      });
       count();
     }
   };

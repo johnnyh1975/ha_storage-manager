@@ -68,7 +68,7 @@ const axe = async (page, selector) => {
 const bigFiles = (page) => page.evaluate(async () => {
   const host = document.querySelector("storage-manager-panel");
   const o = host._overview;
-  host._overview = { ...o, recommendations: o.recommendations.map((r) => (r.id === "files" ? { ...r, bytes: 3 * 1024 ** 3 } : r)) };
+  host._state.setOverview({ ...o, recommendations: o.recommendations.map((r) => (r.id === "files" ? { ...r, bytes: 3 * 1024 ** 3 } : r)) });
   await host.updateComplete;
 });
 
@@ -549,7 +549,7 @@ describe("a confirmation that asks for a number", () => {
     try {
       await page.evaluate(() => {
         const p = document.querySelector("storage-manager-panel");
-        p._dialog = { title: "Delete", body: "", typed: 120, confirm: "Delete", danger: true, action: () => {} };
+        p._state.ask({ title: "Delete", body: "", typed: 120, confirm: "Delete", danger: true, action: () => {} });
       });
       const dialog = panel.locator(".dialog");
       await dialog.waitFor();
@@ -697,7 +697,7 @@ describe("backups that may be the only copy", () => {
     try {
       await page.evaluate(() => {
         const p = document.querySelector("storage-manager-panel");
-        p._overview = { ...p._overview, options: { ...p._overview.options, require_offsite: false } };
+        p._state.setOverview({ ...p._overview, options: { ...p._overview.options, require_offsite: false } });
       });
       await tab(page, panel, "cleanup");
       const item = panel.locator("li.cl-item", { hasText: "Older local backups" });
@@ -730,7 +730,7 @@ describe("backups that may be the only copy", () => {
       // with the rotation off nothing deletes them: the page says so, as the option card does
       await page.evaluate(() => {
         const p = document.querySelector("storage-manager-panel");
-        p._overview = { ...p._overview, options: { ...p._overview.options, backup_rotation: false } };
+        p._state.setOverview({ ...p._overview, options: { ...p._overview.options, backup_rotation: false } });
       });
       await page.waitForTimeout(100);
       const off2 = await panel.locator("section, .card", { hasText: "Only local, without an off-device copy" }).first().textContent();
@@ -1069,7 +1069,7 @@ for (const lang of ["en", "de"]) {
             const health = structuredClone(el._health);
             health.database.checks.find((c) => c.key === "integrity").status = "error";
             health.database.status = "error";
-            el._health = health;
+            el._state.setHealth(health);
           });
           await page.waitForTimeout(100);
           assert.equal(await toggle.getAttribute("aria-expanded"), "true", "opens again for the new problem");
@@ -1766,7 +1766,7 @@ describe("statistics lead to actions (1.9)", () => {
         const next = structuredClone(el._health);
         for (const c of next.database.checks) Object.assign(c, { status: "ok", values: {} }, values[c.key] || {});
         next.database.status = Object.values(values).some((v) => v.status === "warning") ? "warning" : "ok";
-        el._health = next;
+        el._state.setHealth(next);
       }, values);
       await set({});
       await until(() => health.locator(".hs-tiles").count(), 0, "all is well: folded");
@@ -2006,7 +2006,7 @@ describe("the last gaps and the smaller points (1.10)", () => {
       await page.evaluate(() => {
         const host = document.querySelector("storage-manager-panel");
         const row = host._entities.rows.find((r) => !r.orphan && !r.excluded && r.tier === "default");
-        host._entities = { ...host._entities, rows: host._entities.rows.map((r) => (r === row ? { ...r, excluded_by_yaml: true } : r)) };
+        host._state.setEntities({ ...host._entities, rows: host._entities.rows.map((r) => (r === row ? { ...r, excluded_by_yaml: true } : r)) });
       });
       await panel.locator('.facets select[aria-label="Retention"]').selectOption("excluded");
       assert.equal(await rows.count(), 2, "the one excluded here and the one in YAML");
@@ -2275,7 +2275,7 @@ describe("2.0: the database map, from integration to device", () => {
         const host = document.querySelector("storage-manager-panel");
         const rows = host._entities.rows.map((r) =>
           r.entity_id === "sensor.plug_uptime" ? { ...r, tier: "default", advice: { ...(r.advice || {}), used: { min_days: 7 } } } : r);
-        host._entities = { ...host._entities, rows };
+        host._state.setEntities({ ...host._entities, rows });
       });
       await fill.locator("g.tm").first().click();
       await fill.locator("g.tm[aria-label^='Plug Uptime']").click();
@@ -2286,7 +2286,7 @@ describe("2.0: the database map, from integration to device", () => {
       await page.evaluate(() => {
         const host = document.querySelector("storage-manager-panel");
         const rows = host._entities.rows.map((r) => (r.entity_id === "sensor.plug_uptime" ? { ...r, tier: "drop" } : r));
-        host._entities = { ...host._entities, rows };
+        host._state.setEntities({ ...host._entities, rows });
       });
       assert.deepEqual(await locked(), [], "from one hour, longer tiers stay open");
       assert.deepEqual(errors, []);
@@ -2349,7 +2349,7 @@ describe("2.0: the overview", () => {
       await page.evaluate(() => {
         const host = document.querySelector("storage-manager-panel");
         const o = host._overview;
-        host._overview = { ...o, data: { ...o.data, free_now: { ...o.data.free_now, files: 8 * 1024 ** 3, total: 8 * 1024 ** 3 + o.data.free_now.orphans }, forecast: { ...o.data.forecast, after: { freed: 8 * 1024 ** 3 + o.data.free_now.orphans, days_full_min: 2079.6, days_full_max: 4274.8 } } } };
+        host._state.setOverview({ ...o, data: { ...o.data, free_now: { ...o.data.free_now, files: 8 * 1024 ** 3, total: 8 * 1024 ** 3 + o.data.free_now.orphans }, forecast: { ...o.data.forecast, after: { freed: 8 * 1024 ** 3 + o.data.free_now.orphans, days_full_min: 2079.6, days_full_max: 4274.8 } } } });
       });
       assert.equal(await card.locator("svg.fc-chart line.after").count(), 1);
       assert.match(await card.locator(".fc-legend").textContent(), /After the cleanup: full \d{4} to/);
@@ -2383,7 +2383,7 @@ describe("2.0: the overview", () => {
       const set = (patch) => page.evaluate((x) => {
         const host = document.querySelector("storage-manager-panel");
         const o = host._overview;
-        host._overview = { ...o, recommendations: x.recommendations || o.recommendations, options: { ...o.options, ...x.options }, data: { ...o.data, ...x.data } };
+        host._state.setOverview({ ...o, recommendations: x.recommendations || o.recommendations, options: { ...o.options, ...x.options }, data: { ...o.data, ...x.data } });
       }, patch);
       await set({ options: { targeted_backup: false } });
       assert.match(await parts.nth(0).textContent(), /In the database, for good/);
@@ -2409,13 +2409,13 @@ describe("2.0: the overview", () => {
         const host = document.querySelector("storage-manager-panel");
         const o = host._overview;
         const none = { files: 0, backups: 0, orphans: 0, repack: 0, unused_attributes: 0, total: 0, unknown: [] };
-        host._overview = { ...o, recommendations: [], data: { ...o.data, disk: { ...o.data.disk, percent_used: 40 }, reclaimable: none, free_now: none, retention_potential: null } };
-        host._health = { backups: { status: "warning", checks: [] }, database: { status: "ok", checks: [] } };
+        host._state.setOverview({ ...o, recommendations: [], data: { ...o.data, disk: { ...o.data.disk, percent_used: 40 }, reclaimable: none, free_now: none, retention_potential: null } });
+        host._state.setHealth({ backups: { status: "warning", checks: [] }, database: { status: "ok", checks: [] } });
       });
       assert.match(await card.textContent(), /Nothing to free right now/);
       await page.evaluate(() => {
         const host = document.querySelector("storage-manager-panel");
-        host._health = { ...host._health, backups: { status: "ok", checks: [] } };
+        host._state.setHealth({ ...host._health, backups: { status: "ok", checks: [] } });
       });
       assert.match(await card.textContent(), /All good, nothing to do right now/);
       assert.deepEqual(errors, []);
@@ -2484,7 +2484,7 @@ describe("2.0: Cleanup", () => {
         const host = document.querySelector("storage-manager-panel");
         const o = host._overview;
         const r = { id: "unused_attributes", bytes: 1006 * 1024 ** 2, count: 812345, action: "clean", targets: ["unused_attributes"] };
-        host._overview = { ...o, recommendations: [r, ...o.recommendations] };
+        host._state.setOverview({ ...o, recommendations: [r, ...o.recommendations] });
         const ws = host._ws.bind(host);
         host._ws = async (type, msg) => {
           const res = await ws(type, msg);
@@ -2502,7 +2502,7 @@ describe("2.0: Cleanup", () => {
         const host = document.querySelector("storage-manager-panel");
         const o = host._overview;
         const free_now = { backups: 0, files: 5e6, orphans: 0, repack: 0, unused_attributes: 1006 * 1024 ** 2, total: 5e6 + 1006 * 1024 ** 2 };
-        host._overview = { ...o, data: { ...o.data, free_now } };
+        host._state.setOverview({ ...o, data: { ...o.data, free_now } });
       });
       const band = await panel.locator("#reclaim").textContent();
       assert.match(band, /Nothing is lost\s*1,006 MB\s*Leftover attributes/);
@@ -2547,7 +2547,7 @@ describe("2.0: Cleanup", () => {
       await patch(page, () => {
         const host = document.querySelector("storage-manager-panel");
         const o = host._overview;
-        host._overview = { ...o, data: { ...o.data, database: { ...o.data.database, integrity: { ...o.data.database.integrity, result: "corrupt" } } } };
+        host._state.setOverview({ ...o, data: { ...o.data, database: { ...o.data.database, integrity: { ...o.data.database.integrity, result: "corrupt" } } } });
       });
       assert.match(await panel.locator(".banner.error").textContent(), /The database has errors/);
       assert.equal(await panel.locator(".cl-group.back input[type=checkbox]:disabled").count(), 2);
@@ -2570,7 +2570,7 @@ describe("2.0: Cleanup", () => {
       await patch(page, () => {
         const host = document.querySelector("storage-manager-panel");
         const o = host._overview;
-        host._overview = { ...o, options: { ...o.options, targeted_backup: false } };
+        host._state.setOverview({ ...o, options: { ...o.options, targeted_backup: false } });
       });
       assert.doesNotMatch(await panel.locator("#reclaim").textContent(), /brought back/);
       await tab(page, panel, "cleanup");
@@ -2701,7 +2701,7 @@ describe("2.0: Rules", () => {
         const el = document.querySelector("storage-manager-panel");
         const rows = el._entities.rows.map((r) => (r.entity_id === "sensor.hallway_lux"
           ? { ...r, group: { tier: "400", rule: "area:hallway", protected: false, unknown: false }, rule: "area:hallway" } : r));
-        el._entities = { ...el._entities, rows, group_rules: { "area:hallway": "400" } };
+        el._state.setEntities({ ...el._entities, rows, group_rules: { "area:hallway": "400" } });
       });
       const card = panel.locator("#sec-keep");
       await card.locator(".chip", { hasText: "Entities" }).click();
@@ -2785,7 +2785,7 @@ describe("2.0: Backups", () => {
       const set = (statuses) => page.evaluate((statuses) => {
         const host = document.querySelector("storage-manager-panel");
         const checks = Object.entries(statuses).map(([key, status]) => ({ key, status, values: {} }));
-        host._health = { ...host._health, backups: { status: "ok", checks } };
+        host._state.setHealth({ ...host._health, backups: { status: "ok", checks } });
       }, statuses);
       const rows = panel.locator(".bk-protect .check");
       await set({ schedule: "ok", agents: "ok", restore_test: "info" });
@@ -2822,9 +2822,9 @@ describe("2.0: Backups", () => {
         };
         window.__fix = () => {
           checks[2].status = "ok";
-          host._health = health();
+          host._state.setHealth(health());
         };
-        host._health = health();
+        host._state.setHealth(health());
         const ws = host._ws.bind(host);
         host._ws = async (type, msg) => {
           if (type === "health") return health();
@@ -2961,7 +2961,7 @@ describe("2.0: Backups", () => {
       await page.evaluate(() => {
         const host = document.querySelector("storage-manager-panel");
         const { data } = host._overview;
-        host._overview = { ...host._overview, data: { ...data, backups: { ...data.backups, small: { "hassio.local": 12 } } } };
+        host._state.setOverview({ ...host._overview, data: { ...data, backups: { ...data.backups, small: { "hassio.local": 12 } } } });
       });
       await card.locator("button", { hasText: "Change" }).click();
       await dialog.locator("select").nth(1).selectOption("4");
@@ -2989,7 +2989,7 @@ describe("2.0: Backups", () => {
       await page.evaluate(() => {
         const host = document.querySelector("storage-manager-panel");
         const checks = [{ key: "small", status: "warning", values: { reason: "location", detail: "hassio.nas", date: null } }];
-        host._health = { ...host._health, backups: { status: "warning", checks } };
+        host._state.setHealth({ ...host._health, backups: { status: "warning", checks } });
       });
       const row = panel.locator(".bk-protect .check", { hasText: "Small backups in between" });
       assert.match(await row.textContent(), /not stored everywhere[\s\S]*Nothing was deleted there/);
@@ -3007,7 +3007,7 @@ describe("2.0: Backups", () => {
         const host = document.querySelector("storage-manager-panel");
         const items = [["core_mariadb", "MariaDB"], ["core_mosquitto", "Mosquitto broker"], ["x_grafana", "Grafana"]].map(([slug, name]) => ({ slug, name, total: 1 }));
         window.__fixtures.overview.data.addons = { ...host._overview.data.addons, items, leftovers: [] };
-        host._overview = { ...host._overview, data: { ...host._overview.data, addons: window.__fixtures.overview.data.addons } };
+        host._state.setOverview({ ...host._overview, data: { ...host._overview.data, addons: window.__fixtures.overview.data.addons } });
         window.__small = { ...host._small, ...small };
         host.hass = { ...host.hass, config: { ...host.hass.config, components: ["hassio"] } };
         window.__backup = {
@@ -3144,7 +3144,7 @@ describe("2.0: Backups", () => {
       await page.evaluate(() => {
         const host = document.querySelector("storage-manager-panel");
         const checks = [{ key: "schedule", status: "ok", values: { tool: "auto_backup", date: new Date().toISOString() } }];
-        host._health = { ...host._health, backups: { status: "ok", checks } };
+        host._state.setHealth({ ...host._health, backups: { status: "ok", checks } });
       });
       assert.match(await daily.textContent(), /By another tool[\s\S]*Auto Backup/);
       assert.equal(await daily.locator("button").count(), 0);
@@ -3222,13 +3222,13 @@ describe("2.0: Backups", () => {
           { time: new Date(Date.now() - 60000).toISOString(), action: "standard_run", freed_bytes: 0, details: { entities: 40 } },
           { time: new Date(Date.now() - 120000).toISOString(), action: "statistics_on", freed_bytes: 0, details: { entities: 1 } },
         ];
-        document.querySelector("storage-manager-panel")._overview = { ...o };
+        document.querySelector("storage-manager-panel")._state.setOverview({ ...o });
       });
       await panel.locator(".statusline .activity-link", { hasText: "Statistics" }).waitFor();
       const latest = panel.locator(".card.latest");
       const show = (history) => page.evaluate((h) => {
         const p = document.querySelector("storage-manager-panel");
-        p._overview = { ...p._overview, history: h };
+        p._state.setOverview({ ...p._overview, history: h });
         return p.updateComplete.then(() => p._overview.history);
       }, history);
       const all = await page.evaluate(() => window.__fixtures.overview.history);
@@ -3917,7 +3917,7 @@ describe("2.0: rules per device and integration", () => {
       await dialog.locator(".actions button:not(.primary)").first().click();
       await page.evaluate(() => {
         const el = document.querySelector("storage-manager-panel");
-        el._entities = { ...el._entities, packages_available: false };
+        el._state.setEntities({ ...el._entities, packages_available: false });
       });
       await page.waitForTimeout(100);
       assert.equal(await sheet.locator("label.group-rule option[value=excluded]").count(), 0);
@@ -3971,7 +3971,7 @@ describe("the activity, day by day", () => {
         ];
         o.undo_available = ["a", "b"];
         const p = document.querySelector("storage-manager-panel");
-        p._overview = { ...o };
+        p._state.setOverview({ ...o });
         p._setTab("activity");
         p._history = { history: o.history, undo_available: o.undo_available };
       });
@@ -4621,7 +4621,7 @@ describe("2.0: switching over from DB Storage Manager and RS DB Hygiene Manager"
       await page.evaluate(async () => {
         window.__answers.apply = { ...window.__answers.apply, blocked: null };
         const p = document.querySelector("storage-manager-panel");
-        p._dialog = null;
+        p._state.close();
         await p._sendApply({ retention: { "sensor.plug_uptime": "7" }, excluded: {}, purge_now: true, expect: [] });
       });
       assert.deepEqual(await calls("migration_seen"), []);
@@ -4682,7 +4682,7 @@ describe("2.0: use that cannot be read", () => {
       assert.equal(await panel.locator(".banner", { hasText: "cannot be read completely" }).count(), 0);
       await page.evaluate(async () => {
         const p = document.querySelector("storage-manager-panel");
-        p._overview = { ...p._overview, data: { ...p._overview.data, usage_unknown: true } };
+        p._state.setOverview({ ...p._overview, data: { ...p._overview.data, usage_unknown: true } });
         await p.updateComplete;
       });
       assert.equal(await panel.locator(".banner", { hasText: "cannot be read completely" }).count(), 1);
@@ -5039,7 +5039,7 @@ describe("2.1: keep what matters longer", () => {
         const set = (recorder) => page.evaluate((recorder) => {
           const p = document.querySelector("storage-manager-panel");
           const o = p._overview;
-          p._overview = { ...o, data: { ...o.data, recorder: { ...o.data.recorder, ...recorder } } };
+          p._state.setOverview({ ...o, data: { ...o.data, recorder: { ...o.data.recorder, ...recorder } } });
         }, recorder);
         const status = panel.locator(".statusline .status.bad", { hasText: lang === "de" ? "Recorder-Einstellungen wirken nicht" : "Recorder settings not in use" });
         assert.equal(await status.count(), 0);
@@ -5187,13 +5187,13 @@ describe("2.1: the backup plan says what is true", () => {
     page.evaluate(({ options, backups, retention, configured, agents, checks, used, own }) => {
       const host = document.querySelector("storage-manager-panel");
       const o = host._overview;
-      host._overview = { ...o, options: { ...o.options, ...options }, data: { ...o.data, backups: { ...o.data.backups, ...backups } } };
+      host._state.setOverview({ ...o, options: { ...o.options, ...options }, data: { ...o.data, backups: { ...o.data.backups, ...backups } } });
       window.__backup = {
         agents: [{ agent_id: "hassio.local", name: "local" }, ...agents],
         config: { automatic_backups_configured: configured, schedule: { recurrence: configured ? "daily" : "never" }, retention, agents: Object.fromEntries(Object.entries(own || {}).map(([id, r]) => [id, { protected: true, retention: r }])),
           create_backup: { agent_ids: used || (configured ? ["hassio.local"] : []), include_database: true, include_all_addons: true } },
       };
-      if (checks) host._health = { ...host._health, backups: { status: "warning", checks } };
+      if (checks) host._state.setHealth({ ...host._health, backups: { status: "warning", checks } });
       return Promise.all([host._loadRetention(), host._loadBackupSetup()]);
     }, { options, backups, retention, configured, agents, checks, used, own });
 
@@ -5672,7 +5672,7 @@ describe("2.1: full review", () => {
         const host = document.querySelector("storage-manager-panel");
         const hog = { key: "corrupt_databases", safety: "review", size_bytes: 3e9, paths: ["home-assistant_v2.db.corrupt.2026-01-02"], path_count: 1 };
         const other = { key: "rotated_logs", safety: "review", size_bytes: 1e6, paths: ["home-assistant.log.1"], path_count: 1 };
-        host._overview = { ...host._overview, data: { ...host._overview.data, files: { ...host._overview.data.files, hogs: [hog, other] } } };
+        host._state.setOverview({ ...host._overview, data: { ...host._overview.data, files: { ...host._overview.data.files, hogs: [hog, other] } } });
       });
       const toggle = panel.locator("#sec-files .fold-toggle");
       if ((await toggle.count()) && (await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
@@ -6441,7 +6441,7 @@ describe("2.1: full review", () => {
       // a deletion in InfluxDB: what the dashboards read is not known
       const said = await page.evaluate(() => {
         const host = document.querySelector("storage-manager-panel");
-        host._dialog = { title: "x", body: host._grafanaReads({ entities: 0, dashboards: [], count: 0, unknown: true }), confirm: "x", action: () => {} };
+        host._state.ask({ title: "x", body: host._grafanaReads({ entities: 0, dashboards: [], count: 0, unknown: true }), confirm: "x", action: () => {} });
         return host.updateComplete.then(() => host.renderRoot.querySelector("sm-dialog").updateComplete).then(() => host.renderRoot.querySelector("sm-dialog").renderRoot.textContent);
       });
       assert.match(said, /could not be read completely\. More may be affected/);
@@ -6597,7 +6597,7 @@ describe("2.1: full review", () => {
         window.__influxList.rows.push({ id: one, sent: true, why: "rest" });
         window.__archive[one] = { ...window.__archive["sensor.power"], on: true, short: true, before: 10 };
         host._entities.rows[0].tier = "3";
-        host._entities = { ...host._entities, rows: [...host._entities.rows] };
+        host._state.setEntities({ ...host._entities, rows: [...host._entities.rows] });
         return one;
       });
       await load();
@@ -7140,7 +7140,7 @@ describe("2.1: full review", () => {
   const rescueIs = (page, rescue) => page.evaluate((r) => {
     const host = document.querySelector("storage-manager-panel");
     host._rescueWaits = undefined;
-    host._overview = { ...host._overview, rescue: r };
+    host._state.setOverview({ ...host._overview, rescue: r });
   }, rescue);
 
   test("old statistics come back: choose, read, look, bring back", async () => {
@@ -7470,7 +7470,7 @@ describe("2.1: full review", () => {
       await page.evaluate(() => {
         const host = document.querySelector("storage-manager-panel");
         const database = { ...host._overview.data.database, integrity: { result: "corrupt" } };
-        host._overview = { ...host._overview, data: { ...host._overview.data, database } };
+        host._state.setOverview({ ...host._overview, data: { ...host._overview.data, database } });
       });
       await unfold();
       await button.click();
@@ -7729,7 +7729,7 @@ describe("2.1: full review", () => {
             { key: "tts_cache", safety: "safe", size_bytes: 3e6, paths: ["tts"], path_count: 1, kept: kept.has("tts_cache") },
             { key: "rotated_logs", safety: "review", size_bytes: 1e6, paths: ["home-assistant.log.1"], path_count: 1, kept: false },
           ];
-          host._overview = { ...host._overview, data: { ...host._overview.data, files: { ...host._overview.data.files, hogs } } };
+          host._state.setOverview({ ...host._overview, data: { ...host._overview.data, files: { ...host._overview.data.files, hogs } } });
         };
         show();
         host._loadOverview = async () => show();
@@ -7767,7 +7767,7 @@ describe("2.1: full review", () => {
       await small(page, { on: false, keep: 12, agents: ["hassio.nas"], encrypted: false });
       await page.evaluate(() => {
         const h = document.querySelector("storage-manager-panel");
-        h._overview = { ...h._overview, data: { ...h._overview.data, backups: { ...h._overview.data.backups, small: { "hassio.nas": 24 } } } };
+        h._state.setOverview({ ...h._overview, data: { ...h._overview.data, backups: { ...h._overview.data.backups, small: { "hassio.nas": 24 } } } });
       });
       await panel.locator(".plan-small button").click();
       const dialog = panel.locator(".dialog");
@@ -7794,7 +7794,7 @@ describe("2.1: full review", () => {
       const date = "2026-12-25T03:00:00+00:00";
       const show = (checks, status = "ok") => page.evaluate(({ checks, status }) => {
         const h = document.querySelector("storage-manager-panel");
-        h._health = { ...h._health, backups: { status, checks } };
+        h._state.setHealth({ ...h._health, backups: { status, checks } });
       }, { checks, status });
       const google = [ok("schedule", { tool: "google_drive_backup", recurrence: "never", date }), { key: "newest", status: "info", values: { tool: "google_drive_backup", date } },
         { key: "emergency_kit", status: "info", values: {} }, { key: "restore_test", status: "info", values: {} }];
@@ -7824,7 +7824,7 @@ describe("2.1: full review", () => {
       await tab(page, panel, "backups");
       await page.evaluate(() => {
         const h = document.querySelector("storage-manager-panel");
-        h._overview = { ...h._overview, data: { ...h._overview.data, backups: { ...h._overview.data.backups, count: 14, local_count: 0 } } };
+        h._state.setOverview({ ...h._overview, data: { ...h._overview.data, backups: { ...h._overview.data.backups, count: 14, local_count: 0 } } });
         h._backups = { plan: [] };
         h._confirmBackupNow();
       });
@@ -7873,9 +7873,9 @@ describe("the panel review before 2.1.0b2", () => {
   const damage = (page) => patch(page, () => {
     const host = document.querySelector("storage-manager-panel");
     const o = host._overview;
-    host._overview = { ...o, recommendations: [], data: { ...o.data, database: { ...o.data.database, integrity: { result: "corrupt", at: 1 } } } };
+    host._state.setOverview({ ...o, recommendations: [], data: { ...o.data, database: { ...o.data.database, integrity: { result: "corrupt", at: 1 } } } });
     const db = host._health?.database || { checks: [] };
-    host._health = { ...host._health, database: { status: "error", checks: [{ key: "growth", status: "ok", values: {} }, { key: "integrity", status: "error", values: { at: 1 } }, ...db.checks.filter((c) => !["integrity", "growth"].includes(c.key))] } };
+    host._state.setHealth({ ...host._health, database: { status: "error", checks: [{ key: "growth", status: "ok", values: {} }, { key: "integrity", status: "error", values: { at: 1 } }, ...db.checks.filter((c) => !["integrity", "growth"].includes(c.key))] } });
     const health = host._health;
     const ws = host._ws.bind(host);
     host._ws = async (type, msg) => (type === "health" ? health : ws(type, msg));
@@ -7928,7 +7928,7 @@ describe("the panel review before 2.1.0b2", () => {
       await tab(page, panel, "backups");
       const set = (statuses) => patch(page, (list) => {
         const host = document.querySelector("storage-manager-panel");
-        host._health = { ...host._health, backups: { status: "warning", checks: Object.entries(list).map(([key, status]) => ({ key, status, values: {} })) } };
+        host._state.setHealth({ ...host._health, backups: { status: "warning", checks: Object.entries(list).map(([key, status]) => ({ key, status, values: {} })) } });
       }, statuses);
       const card = panel.locator(".bk-protect");
       await set({ newest: "error", emergency_kit: "info", offsite: "unknown", schedule: "ok" });
@@ -7948,7 +7948,7 @@ describe("the panel review before 2.1.0b2", () => {
       await patch(page, () => {
         const host = document.querySelector("storage-manager-panel");
         const o = host._overview;
-        host._overview = { ...o, options: { ...o.options, low_space_percent: 100 }, data: { ...o.data, free_now: { ...o.data.free_now, files: 5e6 } } };
+        host._state.setOverview({ ...o, options: { ...o.options, low_space_percent: 100 }, data: { ...o.data, free_now: { ...o.data.free_now, files: 5e6 } } });
       });
       assert.equal(await panel.locator("main .btn.primary").count(), 1);
       await tab(page, panel, "rules");
@@ -8045,7 +8045,7 @@ describe("found in the review before 2.1.0", () => {
       const address = page.url();
       await tab(page, panel, "rules");
       await tab(page, panel, "backups");
-      await panel.evaluate((p) => { p._detail = { entity_id: "sensor.x", loading: true }; p._dialog = { title: "Ask", body: "", confirm: "OK", action() {} }; });
+      await panel.evaluate((p) => { p._detail = { entity_id: "sensor.x", loading: true }; p._state.ask({ title: "Ask", body: "", confirm: "OK", action() {} }); });
       const dialog = panel.locator(".dialog", { hasText: "Ask" });
       await dialog.waitFor();
       await page.goBack();
@@ -8070,7 +8070,7 @@ describe("found in the review before 2.1.0", () => {
     try {
       const at = () => panel.locator('nav.tabs [aria-current="page"]').textContent();
       const show = async () => {
-        await panel.evaluate((p) => { p._dialog = { title: "Ask", body: "", confirm: "OK", action() {} }; });
+        await panel.evaluate((p) => { p._state.ask({ title: "Ask", body: "", confirm: "OK", action() {} }); });
         await panel.locator(".dialog", { hasText: "Ask" }).waitFor();
       };
       const gone = () => panel.locator(".dialog").waitFor({ state: "detached" });
@@ -8562,7 +8562,7 @@ describe("found in the independent review of the short pages", () => {
     const { page, panel, errors, close } = await open("en", "desktop", "&unlocked=1");
     try {
       await tab(page, panel, "rules");
-      await set(page, (p) => { window.__fixtures.settings = { packages_missing: false }; p._entities = { ...p._entities, keep_longer: { raised: true, unavailable: null } }; });
+      await set(page, (p) => { window.__fixtures.settings = { packages_missing: false }; p._state.setEntities({ ...p._entities, keep_longer: { raised: true, unavailable: null } }); });
       if (!(await panel.locator("#sec-settings-body").count())) await panel.locator("#sec-settings .fold-toggle").click();
       const field = panel.locator('input[name="purge_keep_days"]');
       await field.fill("2");
@@ -8668,7 +8668,7 @@ describe("found in the independent review of the short pages", () => {
       await set(page, async (p, [targets, preview, options, backups]) => {
         Object.assign(window.__fixtures.preview, preview);
         const o = p._overview;
-        p._overview = { ...o, options: { ...o.options, ...options }, data: { ...o.data, backups: { ...o.data.backups, ...backups } } };
+        p._state.setOverview({ ...o, options: { ...o.options, ...options }, data: { ...o.data, backups: { ...o.data.backups, ...backups } } });
         await p._previewAndClean(targets);
       }, [targets, preview, options, backups]);
       const text = await panel.locator(".dialog").textContent();
@@ -8711,7 +8711,7 @@ describe("found in the independent review of the short pages", () => {
         // as the backend sends it with a damaged database: the files alone
         const reclaimable = { ...o.data.reclaimable, backups: 3e9, files: 5e6 };
         const free_now = { backups: 0, files: 5e6, orphans: 0, repack: 0, unused_attributes: 0, total: 5e6 };
-        p._overview = { ...o, data: { ...o.data, reclaimable, free_now, database: { ...o.data.database, integrity: { result: "corrupt" } }, backups: { ...o.data.backups, deletable_count: 3, deletable_bytes: 3e9 } } };
+        p._state.setOverview({ ...o, data: { ...o.data, reclaimable, free_now, database: { ...o.data.database, integrity: { result: "corrupt" } }, backups: { ...o.data.backups, deletable_count: 3, deletable_bytes: 3e9 } } });
       });
       assert.match(await panel.locator("#reclaim h2").textContent(), /4\.77 MB/);
       assert.equal(await page.evaluate(() => { const p = document.querySelector("storage-manager-panel"); return p._gain(p._overview.data); }), 5e6, "the forecast counts the same");
@@ -8732,8 +8732,8 @@ describe("found in the independent review of the short pages", () => {
         await set(page, (p, [health, more]) => {
           const o = p._overview;
           const none = { files: 0, backups: 0, orphans: 0, repack: 0, unused_attributes: 0, total: 0, unknown: [] };
-          p._overview = { ...o, recommendations: [], data: { ...o.data, disk: { ...o.data.disk, percent_used: 40 }, reclaimable: none, free_now: none, retention_potential: null, post_disable: [], ...more } };
-          p._health = health;
+          p._state.setOverview({ ...o, recommendations: [], data: { ...o.data, disk: { ...o.data.disk, percent_used: 40 }, reclaimable: none, free_now: none, retention_potential: null, post_disable: [], ...more } });
+          p._state.setHealth(health);
         }, [health, more]);
         return /All good/.test(await panel.locator("#reclaim").textContent());
       };
@@ -8748,7 +8748,7 @@ describe("found in the independent review of the short pages", () => {
       // too little for a step of its own: the backend does not count it as free now
       const little = { files: 0, backups: 0, orphans: 0, repack: 3e6, unused_attributes: 145005, total: 3145005, unknown: [] };
       assert.equal(await said({ backups: ok, database: ok }, { reclaimable: little }), true);
-      await set(page, (p) => (p._overview = { ...p._overview, data: { ...p._overview.data, free_now: { ...p._overview.data.free_now, repack: 3e6, total: 3e6 } } }));
+      await set(page, (p) => (p._state.setOverview({ ...p._overview, data: { ...p._overview.data, free_now: { ...p._overview.data.free_now, repack: 3e6, total: 3e6 } } })));
       assert.match(await panel.locator("#reclaim h2").textContent(), /2\.86 MB/, "only the step Cleanup has");
       assert.deepEqual(errors, []);
     } finally {
@@ -8841,7 +8841,7 @@ describe("found in the independent review of the short pages", () => {
       const where = await page.evaluate(() => {
         const p = document.querySelector("storage-manager-panel");
         const o = p._overview;
-        p._overview = { ...o, data: { ...o.data, recorder: { ...o.data.recorder, filters: { entities: [], domains: ["sun"], entity_globs: ["sensor.lamp_*"] } } } };
+        p._state.setOverview({ ...o, data: { ...o.data, recorder: { ...o.data.recorder, filters: { entities: [], domains: ["sun"], entity_globs: ["sensor.lamp_*"] } } } });
         const row = (id) => ({ entity_id: id, name: id, excluded_by_yaml: true, tier: "default" });
         return p._keepTargets({ rows: [row("sensor.lamp_1"), row("sensor.other"), row("sun.sun")], group_rules: {} }).set.filter((x) => x.row).map((x) => x.locked);
       });
@@ -8857,7 +8857,7 @@ describe("found in the independent review of the short pages", () => {
     try {
       await tab(page, panel, "database");
       assert.match(await panel.locator(".page-about").textContent(), /what fills the database/);
-      await set(page, (p) => { p._health = { ...p._health, database: { status: "error", checks: [{ key: "integrity", status: "error", values: { at: 1 } }, { key: "growth", status: "ok", values: {} }] } }; });
+      await set(page, (p) => { p._state.setHealth({ ...p._health, database: { status: "error", checks: [{ key: "integrity", status: "error", values: { at: 1 } }, { key: "growth", status: "ok", values: {} }] } }); });
       assert.match(await panel.locator("#sec-health .copy-tile.bad").textContent(), /1\s*problem/);
       assert.equal(await panel.locator("#sec-health .copy-tile.look").count(), 0);
       assert.deepEqual(errors, []);

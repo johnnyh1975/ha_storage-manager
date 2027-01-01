@@ -82,7 +82,7 @@ export const RescueSection = (Base) =>
 
     /** What the server says with the next overview, already now. */
     _rescueIs(reading, read) {
-      if (this._overview) this._overview = { ...this._overview, rescue: /** @type {any} */ ({ reading, read }) };
+      if (this._overview) this._state.setOverview({ ...this._overview, rescue: /** @type {any} */ ({ reading, read }) });
     }
 
     _rescueRedraw() {
@@ -95,13 +95,13 @@ export const RescueSection = (Base) =>
     _askRescue() {
       const t = this.t;
       if (this._dbDamaged()) {
-        this._dialog = {
+        this._state.ask({
           title: t("rescue_broken"),
           body: line("mdi:database-alert-outline", t("rescue_broken_hint"), "warn-text"),
           cancel: t("window_close"),
           confirm: t("cl_damaged_go"),
           action: () => this._goTo("health"),
-        };
+        });
         return undefined;
       }
       const { reading, read } = this._overview?.rescue || {};
@@ -119,28 +119,28 @@ export const RescueSection = (Base) =>
         info: true,
         close: t("cancel"),
       };
-      this._dialog = looking;
+      this._state.ask(looking);
       let choice;
       try {
         choice = await this._ws("rescue_sources", { backups: true });
       } catch (err) {
-        if (this._dialog === looking) this._dialog = undefined;
+        if (this._dialog === looking) this._state.close();
         this._showToast(this._errorText(err));
         return;
       }
       if (this._dialog !== looking) return;
       this._choice = choice;
       if (!choice.sources.length) {
-        this._dialog = {
+        this._state.ask({
           title: t("rescue_where"),
           body: html`${line("mdi:magnify", t("rescue_no_source"))}${choice.influx_away ? line("mdi:alert", t("rescue_no_influx"), "warn-text") : nothing}<p class="muted">${t("rescue_no_source_hint")}</p>`,
           cancel: t("window_close"),
           confirm: t("rescue_again"),
           action: () => this._pickRescue(),
-        };
+        });
         return;
       }
-      this._dialog = this._rescueChoice(choice, again);
+      this._state.ask(this._rescueChoice(choice, again));
     }
 
     _rescueChoice({ sources, free, influx_away: away }, again) {
@@ -259,7 +259,7 @@ export const RescueSection = (Base) =>
         },
         action: () => (full ? this._goTo("files") : shown ? this._rescueAsks(shown).action() : this._pickRescue()),
       };
-      this._dialog = dialog;
+      this._state.ask(dialog);
       // only the newest one tells the end when several waited for it
       this._rescueWaits = dialog;
       if (this._overview?.rescue?.read !== name) this._rescueIs(name, null);
@@ -284,7 +284,7 @@ export const RescueSection = (Base) =>
       if (this._rescueWaits !== dialog) return;
       this._rescueIs(null, failed ? null : name);
       if (stopped) {
-        if (this._dialog === dialog) this._dialog = undefined;
+        if (this._dialog === dialog) this._state.close();
         this._showToast(failed);
         return;
       }
@@ -415,7 +415,7 @@ export const RescueSection = (Base) =>
 
     async _runRescue(shown) {
       const t = this.t;
-      this._working = "rescue";
+      this._state.begin("rescue");
       try {
         const res = await this._ws("rescue_statistics", { scan: shown.id });
         if (res.blocked) {
@@ -423,13 +423,13 @@ export const RescueSection = (Base) =>
           this._showToast(t(key, { need: bytes(Number(res.detail) || 0, this.lang), detail: res.detail || "" }));
         } else {
           // where to look, and what is left to do: worth a message that stays
-          this._dialog = this._rescueDone(shown, res);
+          this._state.ask(this._rescueDone(shown, res));
         }
         await Promise.all([this._loadOverview(), this._loadSources()]);
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
 

@@ -168,7 +168,7 @@ export const SettingsCopy = (Base) =>
 
     /** The preview of a state (`until`: the time shown for it) or a file, then a yes. */
     async _askCopy(source, until) {
-      this._working = "settings_preview";
+      this._state.begin("settings_preview");
       try {
         const [p] = await Promise.all([this._ws("settings_preview", source), this._loadOptionNames()]);
         this._showCopy(source, until, p);
@@ -176,7 +176,7 @@ export const SettingsCopy = (Base) =>
         this._showToast(this._errorText(err));
         if (err?.message === "settings_state_gone") this._loadCopyStates();
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
 
@@ -191,14 +191,14 @@ export const SettingsCopy = (Base) =>
         ? t("copy_back_title", { date: until })
         : p.source.at ? t("copy_load_title", { date: dateTime(p.source.at, this.lang) }) : t("copy_load_title_plain");
       if (!p.changes.length) {
-        this._dialog = { title, body: html`<p>${t("copy_nothing")}</p>${left(true)}`, info: true };
+        this._state.ask({ title, body: html`<p>${t("copy_nothing")}</p>${left(true)}`, info: true });
         return;
       }
       const damaged = (deletes || later) && this._dbDamaged();
       // not to be confirmed at all, whatever is ticked
       const stop = damaged || (deletes && !p.safety.space.ok);
       this._yes = false;
-      this._dialog = {
+      this._state.ask({
         title,
         // what goes for good first: on a phone the end of the dialog is below the buttons
         body: () => html`${again ? html`<p class="warn-text">${t("copy_again")}</p>` : nothing}
@@ -219,12 +219,12 @@ export const SettingsCopy = (Base) =>
         disabled: stop || later,
         wait: damaged ? t("cl_damaged_title") : !stop && later ? t("copy_yes_wait") : undefined,
         action: () => this._loadCopy(source, until, p.token),
-      };
+      });
     }
 
     async _loadCopy(source, until, token) {
       const t = this.t;
-      this._working = "settings_load";
+      this._state.begin("settings_load");
       try {
         const res = await this._ws("settings_load", { ...source, token });
         if (res.changed) {
@@ -245,16 +245,16 @@ export const SettingsCopy = (Base) =>
         if (res.restart_required) notes.push(t("copy_done_restart"));
         if (notes.length === 1 && !res.undo) this._showToast(notes[0]);
         // the way to Undo, or more than one thing to know: stays until it is read
-        else this._dialog = {
+        else this._state.ask({
           title: t("copy_done_title"),
           body: html`${notes.map((n) => html`<p>${n}</p>`)}${res.undo ? html`<div class="dialog-links">
-            <button class="btn" @click=${() => { this._dialog = undefined; this._setTab("activity"); }}>${t("run_activity")}</button></div>` : nothing}`,
+            <button class="btn" @click=${() => { this._state.close(); this._setTab("activity"); }}>${t("run_activity")}</button></div>` : nothing}`,
           info: true,
-        };
+        });
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
   };

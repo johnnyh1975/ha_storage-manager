@@ -127,7 +127,7 @@ export const InfluxList = (Base) =>
         this._archiveOff(row.id, () => !this._isArchived(row.id) && this._influxSwitch(row.id, false, { name, undo: false }));
         return;
       }
-      this._dialog = {
+      this._state.ask({
         title: t("arch_send_off_title"),
         body: html`<p><b>${this._influxName(row)}</b></p><p>${t("arch_send_off_text")}</p>`,
         confirm: t("arch_send_off"),
@@ -135,7 +135,7 @@ export const InfluxList = (Base) =>
           await this._influxSwitch(row.id, false, { name, undo: false });
           await this._loadArchive();
         },
-      };
+      });
     }
 
     _influxShare(share) {
@@ -171,13 +171,13 @@ export const InfluxList = (Base) =>
     _influxLocked(row) {
       const t = this.t;
       const { auto } = this._influxList;
-      this._dialog = {
+      this._state.ask({
         title: this._influxName(row),
         body: html`<p>${t("influx_locked_text")}</p><pre tabindex="0">- ${row.id}</pre>
           <p>${t("influx_locked_then")}</p>
           ${row.why === "named" && !auto?.yaml.length ? html`<p class="warn-text">${t("influx_locked_last")}</p>` : nothing}`,
         info: true,
-      };
+      });
     }
 
     // ----------------------------------------------------------- the list
@@ -357,7 +357,7 @@ export const InfluxList = (Base) =>
       const t = this.t;
       const d = { areas: [...auto.area_ids], labels: [...auto.label_ids] };
       const again = () => this._dialogAgain();
-      this._dialog = {
+      this._state.ask({
         title: t("influx_auto_along"),
         body: () => html`<p>${t("influx_along_text")}</p>
           ${this._influxChips(d, "areas", s.choice.all_areas, t("influx_areas"), again)}
@@ -366,7 +366,7 @@ export const InfluxList = (Base) =>
         action: async () => {
           if (await this._influxAskList("influx_along", d)) this._showToast(this._influxSaid("influx_choose_saved"));
         },
-      };
+      });
     }
 
     // ----------------------------------------------- in the entity's sheet

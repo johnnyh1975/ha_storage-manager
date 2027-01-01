@@ -581,7 +581,7 @@ export const DatabaseSection = (Base) =>
     _confirmDisableDead(items) {
       const t = this.t;
       const notes = this._deadInactiveNotes(items);
-      this._dialog = {
+      this._state.ask({
         title: t("dead_disable_title"),
         body: html`<p>${t("dead_disable_body")}</p>
           <ul>${items.slice(0, 30).map((i) => html`<li>${i.name} <span class="muted small">${i.entity_id}</span></li>`)}
@@ -590,11 +590,11 @@ export const DatabaseSection = (Base) =>
         confirm: t("dead_disable", { n: items.length }),
         typed: items.length >= 25 ? items.length : 0,
         action: () => this._disableDead(items.map((i) => i.entity_id)),
-      };
+      });
     }
 
     async _disableDead(entityIds) {
-      this._working = "disable_dead";
+      this._state.begin("disable_dead");
       try {
         const res = await this._ws("disable_dead", { entity_ids: entityIds });
         this._showToast(this.t("dead_disabled_done", { n: res.disabled.length }));
@@ -603,12 +603,12 @@ export const DatabaseSection = (Base) =>
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
 
     async _enableDead(entityIds) {
-      this._working = "enable_dead";
+      this._state.begin("enable_dead");
       try {
         const res = await this._ws("enable_dead", { entity_ids: entityIds });
         this._showToast(this.t("dead_enabled_done", { n: res.enabled.length }));
@@ -616,7 +616,7 @@ export const DatabaseSection = (Base) =>
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
 
@@ -707,7 +707,7 @@ export const DatabaseSection = (Base) =>
     }
 
     async _statisticsOn(entityIds) {
-      this._working = "statistics_on";
+      this._state.begin("statistics_on");
       try {
         const res = await this._ws("statistics_on", { entity_ids: entityIds });
         this._showToast(this.t(res.packages_missing ? "packages_banner" : "unused_on_done"));
@@ -715,7 +715,7 @@ export const DatabaseSection = (Base) =>
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
 
@@ -988,7 +988,7 @@ export const DatabaseSection = (Base) =>
     }
 
     async _sendKinds(payload) {
-      this._working = "kinds";
+      this._state.begin("kinds");
       try {
         await this._ws("kind_rules", payload);
         await Promise.all([this._loadEntities(), this._loadOverview()]);
@@ -996,7 +996,7 @@ export const DatabaseSection = (Base) =>
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
 
@@ -2053,7 +2053,7 @@ export const DatabaseSection = (Base) =>
         const days = chosen || current;
         const gone = freed && freed.bytes < 0 ? -freed.bytes : 0;
         this._yes = false;
-        this._dialog = {
+        this._state.ask({
           title: t("keep_title", { n: days }),
           body: () => html`<p class="muted copy-intro">${t("keep_intro")}</p>
             ${emptied ? html`<p class="small">${t("keep_default_days", { days: HA_DEFAULT_KEEP_DAYS })}</p>` : nothing}
@@ -2069,10 +2069,10 @@ export const DatabaseSection = (Base) =>
           disabled: true,
           wait: t("copy_yes_wait"),
           action: () => this._saveSettings(true),
-        };
+        });
         return;
       }
-      this._working = "settings";
+      this._state.begin("settings");
       try {
         const res = await this._ws("settings", { filters: st.filters, settings });
         this._showToast(res.packages_missing ? this.t("packages_banner") : this.t(tonight ? "settings_saved_now" : "settings_saved"));
@@ -2082,14 +2082,14 @@ export const DatabaseSection = (Base) =>
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
 
     _askExclusionOrphans(orphans) {
       const t = this.t;
       const items = [...orphans.entities, ...orphans.domains, ...orphans.entity_globs];
-      this._dialog = {
+      this._state.ask({
         title: t("orphans_confirm_title"),
         body: html`<p>${t("orphans_confirm_body")}</p>
           <ul>${items.slice(0, 20).map((i) => html`<li><code>${i}</code></li>`)}${items.length > 20
@@ -2097,7 +2097,7 @@ export const DatabaseSection = (Base) =>
             : nothing}</ul>`,
         confirm: t("orphans_remove"),
         action: () => this._removeExclusionOrphans(orphans),
-      };
+      });
     }
 
     async _removeExclusionOrphans(orphans) {
@@ -2122,7 +2122,7 @@ export const DatabaseSection = (Base) =>
     // ------------------------------------------------------------- detail
 
     async _leanSetup(tpl) {
-      this._working = "lean_template";
+      this._state.begin("lean_template");
       try {
         const res = await this._ws("lean_template_setup", { entity_id: tpl.entity_id, attributes: [...tpl.attrs], language: this.hass.language });
         this._tpl = null;
@@ -2132,12 +2132,12 @@ export const DatabaseSection = (Base) =>
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
 
     async _leanRemove(entityId) {
-      this._working = "lean_template";
+      this._state.begin("lean_template");
       try {
         await this._ws("lean_template_remove", { entity_id: entityId });
         this._showToast(this.t("tpl_removed"));
@@ -2145,7 +2145,7 @@ export const DatabaseSection = (Base) =>
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
 

@@ -53,7 +53,7 @@ export class SmFolderExplorer extends LightElement {
   }
 
   async _scanFolder(root) {
-    this.host._working = "folder_scan";
+    this.host._state.begin("folder_scan");
     // the scan answers when it is done; meanwhile the roots carry its progress
     clearInterval(this._scanPoll);
     this._scanPoll = setInterval(() => this._loadFolders(), 1000);
@@ -64,7 +64,7 @@ export class SmFolderExplorer extends LightElement {
     } finally {
       clearInterval(this._scanPoll);
       this._scanPoll = undefined;
-      this.host._working = null;
+      this.host._state.end();
       await this._loadFolders();
     }
   }

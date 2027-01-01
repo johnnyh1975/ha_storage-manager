@@ -178,7 +178,7 @@ export const InfluxKeep = (Base) =>
     async _influxKeep(change, days) {
       if (this._influxCounting) return; // the control stays, so that the focus does too
       this._influxCounting = true;
-      this._working = "influx";
+      this._state.begin("influx");
       /** @type {any} */
       let p;
       try {
@@ -188,7 +188,7 @@ export const InfluxKeep = (Base) =>
         return;
       } finally {
         this._influxCounting = false;
-        this._working = null;
+        this._state.end();
       }
       if (p.points || p.shorter) this._influxKeepAsk(change, days, p);
       else await this._influxKeepSet(change, false);
@@ -230,7 +230,7 @@ export const InfluxKeep = (Base) =>
       const icon = final ? "mdi:delete-forever-outline" : "mdi:undo-variant";
       const goes = t(final ? "copy_tile_gone" : "copy_tile_undo");
       this._yes = false;
-      this._dialog = {
+      this._state.ask({
         title: only && Object.keys(change).length === 1 ? t("arch_time_ask", { time: this._influxTime(change.archive) }) : days && Object.keys(change).length && !p.all ? t("influx_keep_ask", { time: this._influxTime(days) }) : t("influx_keep_ask_again"),
         danger: final || only,
         disabled: final || only,
@@ -256,6 +256,6 @@ export const InfluxKeep = (Base) =>
             : html`<details class="copy-more"><summary>${t("influx_keep_which")}</summary>
                 <div class="muted small copy-names">${p.names.map(named).join(", ")}${p.entities > p.names.length ? ` ${t("plan_thin_more", { n: n(p.entities - p.names.length) })}` : ""}</div></details>`}
           <p class="muted small">${t("influx_keep_later")}</p>`,
-      };
+      });
     }
   };

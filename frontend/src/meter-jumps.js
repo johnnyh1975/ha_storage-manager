@@ -51,7 +51,7 @@ export const MeterJumps = (Base) =>
         if (err?.message === "jump_gone") await this._loadHealth();
         return;
       }
-      this._dialog = {
+      this._state.ask({
         title: t("jump_one"),
         body: html`${this._jumpBody(p)}
           <p class="rescue-line"><ha-icon icon=${p.hidden ? "mdi:eye-outline" : "mdi:eye-off-outline"}></ha-icon>
@@ -59,7 +59,7 @@ export const MeterJumps = (Base) =>
               ${p.hidden ? nothing : html`<br /><span class="muted small">${t("jump_fine_hint")}</span>`}</span></p>`,
         confirm: t("jump_correct"),
         action: () => this._correctJump(which),
-      };
+      });
     }
 
     _jumpBody(p) {
@@ -88,9 +88,9 @@ export const MeterJumps = (Base) =>
     }
 
     async _hideJump(which, hidden) {
-      this._dialog = undefined;
+      this._state.close();
       try {
-        this._health = await this._ws("meter_jump_hide", { ...which, hidden });
+        this._state.setHealth(await this._ws("meter_jump_hide", { ...which, hidden }));
         this._showToast(this.t(hidden ? "jump_hidden" : "jump_reported"));
       } catch (err) {
         this._showToast(this._errorText(err));
@@ -99,14 +99,14 @@ export const MeterJumps = (Base) =>
 
     async _correctJump(which) {
       const t = this.t;
-      this._working = "meter_jump";
+      this._state.begin("meter_jump");
       try {
         const res = await this._ws("meter_jump_correct", which);
         this._showToast(res.blocked ? t(`blocked_${res.blocked}`, { detail: res.detail || "" }) : `${t("jump_done")} ${t("undo_saved")}`);
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
       await Promise.all([this._loadOverview(), this._loadHealth()]);
     }

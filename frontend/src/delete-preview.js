@@ -59,7 +59,7 @@ export const DeletePreview = (Base) =>
 
     _yesTick() {
       return html`<label class="setup-daily copy-yes"><input type="checkbox" .checked=${!!this._yes}
-        @change=${(e) => { this._yes = e.target.checked; this._dialog = { ...this._dialog, disabled: this._stopped() || !this._yes }; }} />
+        @change=${(e) => { this._yes = e.target.checked; this._state.change({ disabled: this._stopped() || !this._yes }); }} />
         <span>${this.t("copy_yes")}</span></label>`;
     }
 
@@ -72,7 +72,7 @@ export const DeletePreview = (Base) =>
     _damagedNote(damaged) {
       return damaged
         ? html`<p class="warn-text"><b>${this.t("cl_damaged_title")}</b></p>
-            <button class="btn" @click=${() => { this._dialog = undefined; this._goTo("health"); }}>${this.t("cl_damaged_go")}</button>`
+            <button class="btn" @click=${() => { this._state.close(); this._goTo("health"); }}>${this.t("cl_damaged_go")}</button>`
         : nothing;
     }
 
