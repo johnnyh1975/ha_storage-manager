@@ -2,7 +2,7 @@
 
 Storage Manager is a panel in the sidebar with five pages. A status line on every page shows the free space, whether the backups protect, and the last thing you did or that failed; selecting it opens the **activity**: the last 150 things Storage Manager did, day by day, with **Undo** wherever it still can (an entry whose Undo file is still kept stays listed however much happened since). What came back says so in its own line; a click there offers Undo once more.
 
-![The activity: what was deleted, by day, with Undo and what was brought back (example data)](images/activity.png)
+![The activity: what was deleted, by day, with Undo and what was undone (example data)](images/activity.png)
 
 ## Overview: how full is it, and what can go?
 
