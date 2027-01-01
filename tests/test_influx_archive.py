@@ -822,7 +822,6 @@ async def test_the_preview_of_a_rule_for_the_last_hour(
     hass: HomeAssistant, server: FakeInflux, c
 ) -> None:
     await _on(hass, c)
-    rules = c.group_rules
     before = c.rules.settings()
     for tier, later in (("drop", {1: [POWER]}), ("excluded", {})):
         after = before.with_rule("integration:demo", tier)
