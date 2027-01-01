@@ -24,6 +24,7 @@ import { SettingsCopy } from "./settings-copy.js";
 import { RescueSection } from "./rescue-section.js";
 import { RescueSuccessors } from "./rescue-successors.js";
 import { SmallBackups } from "./small-backups.js";
+import { PanelState } from "./state.js";
 import { styles } from "./styles.js";
 import "./components/sm-dialog.js";
 import "./components/sm-detail-sheet.js";
@@ -159,10 +160,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     _folders: { state: true },
     _raw: { state: true },
     _tpl: { state: true },
-    _overview: { state: true },
-    _entities: { state: true },
     _backups: { state: true },
-    _health: { state: true },
     _repackConvert: { state: true },
     _draft: { state: true },
     _selected: { state: true },
@@ -172,7 +170,6 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     _onlyOrphans: { state: true },
     _sort: { state: true },
     _limit: { state: true },
-    _dialog: { state: true },
     _detail: { state: true },
     _view: { state: true },
     _openGroups: { state: true },
@@ -196,7 +193,6 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     _onlyAdvice: { state: true },
     _settingsDraft: { state: true },
     _toast: { state: true },
-    _working: { state: true },
     _error: { state: true },
   };
 
@@ -204,6 +200,8 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
 
   constructor() {
     super();
+    /** what all pages share; the getters below read it */
+    this._state = new PanelState(this);
     this._window = new TimeWindow(this);
     this._tab = route(window.location.hash.replace("#", "")) || "overview";
     this._draft = new Map();
@@ -214,7 +212,26 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     this._onlyOrphans = false;
     this._sort = "size";
     this._limit = FIRST;
-    this._working = null;
+  }
+
+  get _overview() {
+    return this._state.overview;
+  }
+
+  get _entities() {
+    return this._state.entities;
+  }
+
+  get _health() {
+    return this._state.health;
+  }
+
+  get _working() {
+    return this._state.working;
+  }
+
+  get _dialog() {
+    return this._state.dialog;
   }
 
   get t() {
@@ -238,7 +255,8 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       const hash = window.location.hash.replace("#", "");
       const tab = route(hash) || (!hash && window.location.pathname === this._path ? "overview" : undefined);
       if (!tab || tab === this._tab) return;
-      this._dialog = this._detail = this._grafanaShown = undefined;
+      this._state.close();
+      this._detail = this._grafanaShown = undefined;
       this._setTab(tab, false);
     };
     // Back closes what is open first, as on a phone. For that, an open dialog or
@@ -501,7 +519,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       await sleep(3000);
       ov = await overview();
     }
-    this._overview = ov;
+    this._state.setOverview(ov);
     this._loadTab(this._tab);
     const mine = (ov?.history || []).filter((entry) => entry.request_id === request);
     const done = mine.find((entry) => entry.action !== "interrupted");
@@ -520,7 +538,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
 
   async _loadOverview() {
     try {
-      this._overview = await this._ws("overview");
+      this._state.setOverview(await this._ws("overview"));
       this._error = undefined;
       this._runAdopt(this._overview);
       this._runSeen(this._overview?.data?.busy);
@@ -551,7 +569,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
 
   async _loadEntities() {
     try {
-      this._entities = await this._ws("entities");
+      this._state.setEntities(await this._ws("entities"));
     } catch (err) {
       this._showToast(this._errorText(err));
     }
@@ -580,7 +598,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       p = await this._ws("undo_preview", { undo_id: undoId });
     } catch (err) {
       // why there is no Undo is worth a message that stays
-      this._dialog = { title: t("undo_title_not"), body: html`<p>${this._undoError(err)}</p>`, info: true };
+      this._state.ask({ title: t("undo_title_not"), body: html`<p>${this._undoError(err)}</p>`, info: true });
       return;
     }
     const rows = Object.entries(p.rows).filter(([, n]) => n);
@@ -591,7 +609,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     const blocked = !p.schema_ok ? "undo_error_schema" : p.free < p.need ? "undo_error_no_space" : null;
     // what is undone, by its name: only a cleanup brings back what was deleted
     const other = ["corrected", "rescued", "moved"].find((k) => p[k]);
-    this._dialog = {
+    this._state.ask({
       title: t(other ? `undo_title_${other}` : "undo_title"),
       body: p.corrected
         ? html`<p>${t("undo_jump", { name: this.hass?.states?.[p.corrected.statistic_id]?.attributes?.friendly_name || p.corrected.statistic_id })}</p>`
@@ -626,7 +644,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       confirm: t(other ? "undo_button" : "undo_confirm"),
       disabled: !!blocked,
       action: () => this._runUndo(undoId),
-    };
+    });
   }
 
   /**
@@ -643,7 +661,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
 
   async _runUndo(undoId) {
     const t = this.t;
-    this._working = "undo";
+    this._state.begin("undo");
     try {
       const res = await this._ws("undo", { undo_id: undoId });
       const added = Object.values(res.added || {}).reduce((a, b) => a + b, 0);
@@ -654,7 +672,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
         this._showToast(t(res.changed ? "undo_jump_left" : "undo_jump_done"));
       } else if (skipped || recreated.length || restart !== nothing) {
         // not everything came back: say what and why, in a message that stays
-        this._dialog = {
+        this._state.ask({
           title: t(skipped || recreated.length ? "undo_partial_title" : "undo_title"),
           body: html`<p>${t("undo_success", { n: number(added, this.lang) })}</p>
             ${restart}
@@ -663,14 +681,14 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
               ? html`<p>${t("undo_recreated")}</p><ul>${recreated.slice(0, 20).map((s) => html`<li><code>${s}</code></li>`)}</ul>`
               : nothing}`,
           info: true,
-        };
+        });
       } else {
         if (res.changed) {
-          this._dialog = {
+          this._state.ask({
             title: t("undo_partial_title"),
             body: html`<p>${t("undo_rescued_done", { n: number(res.removed, this.lang) })}</p><p>${t("undo_rescued_left", { n: number(res.changed, this.lang) })}</p>`,
             info: true,
-          };
+          });
         } else this._showToast(res.removed === undefined
           ? t("undo_success", { n: number(added, this.lang) })
           : t("undo_rescued_done", { n: number(res.removed, this.lang) }));
@@ -683,7 +701,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     } catch (err) {
       this._showToast(this._undoError(err));
     } finally {
-      this._working = null;
+      this._state.end();
     }
   }
 
@@ -770,7 +788,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
   }
 
   async _setStatisticForever(statisticId, on) {
-    this._working = "statistic_forever";
+    this._state.begin("statistic_forever");
     const limited = this._statsRet?.active;
     try {
       this._statsRet = await this._ws("statistic_forever", { statistic_id: statisticId, on });
@@ -779,18 +797,18 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     } catch (err) {
       this._showToast(this._errorText(err));
     } finally {
-      this._working = null;
+      this._state.end();
     }
   }
 
   async _loadInclude(keepStatistics = true) {
-    this._working = "include_plan";
+    this._state.begin("include_plan");
     try {
       this._includePlan = await this._ws("include_plan", { keep_statistics: keepStatistics });
     } catch (err) {
       this._showToast(this._errorText(err));
     } finally {
-      this._working = null;
+      this._state.end();
     }
   }
 
@@ -806,7 +824,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
 
   async _saveStatsRetention(apply) {
     const d = /** @type {{ stats?: number, energy?: number }} */ (this._statsDraft || {});
-    this._working = "statistics_retention";
+    this._state.begin("statistics_retention");
     try {
       this._statsRet = await this._ws("statistics_retention", { stats_months: d.stats ?? null, energy_months: d.energy ?? null });
       this._showToast(this.t("stats_ret_saved"));
@@ -814,7 +832,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       this._showToast(this._errorText(err));
       return;
     } finally {
-      this._working = null;
+      this._state.end();
     }
     if (apply) {
       await this._previewAndClean(["statistics_age"]);
@@ -835,7 +853,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       // closed, not only taken away: the focus goes back to where it was opened
       this.renderRoot.querySelector("dialog.graf-view")?.close();
       this._grafanaClose();
-    } else if (this._dialog) this._dialog = undefined;
+    } else if (this._dialog) this._state.close();
     else this._detail = undefined;
   }
 
@@ -852,14 +870,14 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
   }
 
   async _refreshAll() {
-    this._working = "refresh";
+    this._state.begin("refresh");
     try {
       await this._ws("refresh");
       await this._loadOverview();
       if (ENTITY_TABS.includes(this._tab)) await this._loadEntities();
       if (this._tab === "backups") await this._loadBackups();
     } finally {
-      this._working = null;
+      this._state.end();
     }
   }
 
@@ -1002,7 +1020,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     // only making the file smaller deletes nothing: not the red button
     const confirm = t(repackOnly ? "rec_repack" : backupsOnly ? "bk_apply" : "del_go");
     const tonight = this._overview.options.nightly_run !== false && !this._overview.data.backups.thinning_paused;
-    this._dialog = {
+    this._state.ask({
       title: t(repackOnly ? "rec_repack" : backupsOnly ? "thin_now_title" : "del_title"),
       typed: entities >= TYPED_FROM ? entities : 0,
       typedText: "typed_confirm_entities",
@@ -1031,11 +1049,11 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
           plan_id: preview.plan_id,
           ...(canConvert ? { convert: this._repackConvert } : {}),
         }),
-    };
+    });
   }
 
   async _clean(targets, extra = {}) {
-    this._working = targets.join(",");
+    this._state.begin(targets.join(","));
     this._runStart(targets);
     try {
       const result = await this._ws("clean", { targets, ...extra });
@@ -1063,12 +1081,12 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       this._runEnd(null, this._errorText(err), err?.message, err?.details);
       this._showToast(this._errorText(err));
     } finally {
-      this._working = null;
+      this._state.end();
     }
   }
 
   async _analyze() {
-    this._working = "analyze";
+    this._state.begin("analyze");
     try {
       const res = await this._ws("analyze");
       if (res.cancelled) this._showToast(this.t("analysis_stopped"));
@@ -1076,32 +1094,32 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     } catch (err) {
       this._showToast(this._errorText(err));
     } finally {
-      this._working = null;
+      this._state.end();
     }
   }
 
   _confirmRestart() {
-    this._dialog = {
+    this._state.ask({
       title: this.t("restart"),
       body: html`<p>${this.t("restart_confirm")}</p>`,
       confirm: this.t("restart"),
       danger: true,
       action: () => this.hass.callService("homeassistant", "restart"),
-    };
+    });
   }
 
   async _importGuiRecorder() {
     // first a look at each exclusion: what speaks against taking it over
     let preview;
     // reading where each entity is used can take a moment on a big setup
-    this._working = "gui_preview";
+    this._state.begin("gui_preview");
     try {
       preview = await this._ws("gui_recorder_preview");
     } catch (err) {
       this._showToast(this._errorText(err));
       return;
     } finally {
-      this._working = undefined;
+      this._state.end();
     }
     const items = preview.items || [];
     const chosen = new Set(items.filter((i) => i.group === "take" || i.group === "unknown").map((i) => i.entity_id));
@@ -1146,7 +1164,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       action: () => this._runGuiImport([...chosen]),
     };
     count();
-    this._dialog = d;
+    this._state.ask(d);
   }
 
   async _rsSeen() {
@@ -1161,14 +1179,14 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
   async _importDbStorage() {
     // each rule judged first: what it would become, and what speaks against it
     let preview;
-    this._working = "db_storage_preview";
+    this._state.begin("db_storage_preview");
     try {
       preview = await this._ws("db_storage_preview");
     } catch (err) {
       this._showToast(this._errorText(err));
       return;
     } finally {
-      this._working = undefined;
+      this._state.end();
     }
     const items = preview.items || [];
     const st = preview.statistics || {};
@@ -1223,7 +1241,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       action: () => this._runDbStorageImport([...chosen], stats),
     };
     count();
-    this._dialog = d;
+    this._state.ask(d);
   }
 
   async _runDbStorageImport(entityIds, statistics) {
@@ -1235,11 +1253,11 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       return;
     }
     const done = () => {
-      this._dialog = {
+      this._state.ask({
         title: this.t("dbs_done_title"),
         body: html`<p>${this.t(res.statistics ? "dbs_done_stats" : "dbs_done", { n: number(res.imported, this.lang) })}</p>`,
         info: true,
-      };
+      });
     };
     const tiers = Object.entries(res.retention || {});
     if (!tiers.length) {
@@ -1276,11 +1294,11 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
         return;
       }
       // what is left to do keeps the history safe: a message that stays
-      this._dialog = {
+      this._state.ask({
         title: this.t("gui_recorder_title"),
         body: html`<p>${this.t("gui_recorder_done", { n: res.imported })}</p>`,
         info: true,
-      };
+      });
       await Promise.all([this._loadOverview(), this._loadEntities()]);
     } catch (err) {
       this._showToast(this._errorText(err));
@@ -1372,7 +1390,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     const refusedText = refused.length ? t("apply_not_accepted", { names: refused.join(", ") }) : "";
     const count = new Set([...Object.keys(retention), ...Object.keys(excluded)]).size;
     if (!count) {
-      this._dialog = { title: t("confirm_title"), body: html`<p>${refusedText}</p>`, info: true };
+      this._state.ask({ title: t("confirm_title"), body: html`<p>${refusedText}</p>`, info: true });
       return;
     }
     if (!ask && !preview.entities && !preview.archived && !refused.length) {
@@ -1394,7 +1412,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     this._yes = false;
     const longer = changes.filter((c) => this._isLonger(c.after));
     const more = preview.grows ?? 0;
-    this._dialog = {
+    this._state.ask({
       title: cut ? t("apply_title", { n: cut }) : t("apply_title_set", { n: count }),
       body: () => html`${this._damagedNote(damaged)}<p class="muted copy-intro">${cut ? t("apply_intro", { button: confirm }) : later ? nothing : t("apply_no_delete")}</p>
         ${later && (back || !cut) ? this._gonePart(t("copy_later_title"), this._archivedLater(preview), !damaged) : nothing}
@@ -1422,11 +1440,11 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       wait: damaged ? t("cl_damaged_title") : tick ? t("copy_yes_wait") : undefined,
       // only what this dialog named is purged at once
       action: () => this._sendApply({ retention, excluded, purge_now: true, expect: preview.entity_ids || [] }),
-    };
+    });
   }
 
   async _sendApply(payload, said = {}) {
-    this._working = "apply";
+    this._state.begin("apply");
     try {
       const res = await this._ws("apply", payload);
       let after;
@@ -1461,7 +1479,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     } catch (err) {
       this._showToast(this._errorText(err));
     } finally {
-      this._working = null;
+      this._state.end();
     }
   }
 
@@ -1469,7 +1487,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
   _sayHandStep(tiers) {
     const { step } = this._keepLonger();
     if (this._dialog || !step || step.do === "lower" || !tiers.some((v) => this._isLonger(v))) return;
-    this._dialog = { title: this.t("status_hand"), body: this._renderHandStep(step), info: true };
+    this._state.ask({ title: this.t("status_hand"), body: this._renderHandStep(step), info: true });
   }
 
   // ---------------------------------------------------------------- render
@@ -1518,7 +1536,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
         : nothing}</div>` : nothing}</div>
       ${this._renderDetailSheet()}
       ${this._renderGrafanaView()}
-      <sm-dialog .host=${this} .dialog=${this._dialog} @close=${() => (this._dialog = undefined)}></sm-dialog>
+      <sm-dialog .host=${this} .dialog=${this._dialog} @close=${() => (this._state.close())}></sm-dialog>
     `;
   }
 
@@ -1623,7 +1641,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
   }
 
   async _watchAnswer(type, watchId) {
-    this._working = type;
+    this._state.begin(type);
     try {
       const res = await this._ws(type, { watch_id: watchId });
       this._showToast(this.t(type === "watch_enable" ? "dead_enabled_done" : "post_disable_dismissed", { n: res.enabled?.length ?? 0 }));
@@ -1631,7 +1649,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     } catch (err) {
       this._showToast(this._errorText(err));
     } finally {
-      this._working = null;
+      this._state.end();
     }
   }
 
@@ -1706,7 +1724,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
   _confirmEmergency(e) {
     const t = this.t;
     const n = e.orphans.length + e.events.length;
-    this._dialog = {
+    this._state.ask({
       title: t("emergency_confirm_title"),
       // every one by name: they go without a backup
       body: html`<p>${t("emergency_confirm_body", { n, bytes: bytes(e.orphan_bytes + e.event_bytes, this.lang) })}</p>
@@ -1724,7 +1742,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
           entity_ids: e.orphans.map((o) => o.entity_id),
           event_types: e.events.map((o) => o.event_type),
         }),
-    };
+    });
   }
 
   _safeTargets() {
@@ -1884,7 +1902,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     const what = t(`hog_${h.key}`);
     const corrupt = h.key === "corrupt_databases";
     this._yes = false;
-    this._dialog = {
+    this._state.ask({
       title: t("hog_title", { what }),
       body: () => html`${corrupt ? html`<p class="warn-text">${t("hog_corrupt_hint")}</p>`
           : html`<p class="muted copy-intro">${t("hog_intro")}${REGROWN.has(h.key) ? ` ${t("del_regrown")}` : ""}</p>`}
@@ -1899,7 +1917,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       wait: t("copy_yes_wait"),
       danger: true,
       action: () => this._clean(["files"], seenAt ? { hog_keys: [h.key], seen_at: seenAt } : { hog_keys: [h.key] }),
-    };
+    });
   }
 
   // ---------------------------------------------------------------- dialog

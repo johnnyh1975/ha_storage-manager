@@ -32,7 +32,7 @@ export const RescueSuccessors = (Base) =>
 
     /** The result after successors were chosen, or after they were not. */
     _showRescue(shown) {
-      this._dialog = { body: () => html`<div aria-live="polite">${this._rescueBody(shown)}</div>`, ...this._rescueAsks(shown) };
+      this._state.ask({ body: () => html`<div aria-live="polite">${this._rescueBody(shown)}</div>`, ...this._rescueAsks(shown) });
     }
 
     /** In the result: old entities nobody goes on for yet. */
@@ -77,7 +77,7 @@ export const RescueSuccessors = (Base) =>
                 ${open ? html`<ul class="rescue-olds">${rest.map((o) => this._oldRow(shown, o, entry))}</ul>` : nothing}</details>`
             : nothing}`;
       };
-      this._dialog = {
+      this._state.ask({
         title: t("rescue_olds"),
         body,
         wide: true,
@@ -85,7 +85,7 @@ export const RescueSuccessors = (Base) =>
         back: () => (same() ? this._showRescue(shown) : this._assignOlds(shown, entry, (now) => this._showRescue(now))),
         confirm: t("hold_preview"),
         action: () => this._showRescue(shown),
-      };
+      });
     }
 
     _pairs(shown) {
@@ -162,21 +162,21 @@ export const RescueSuccessors = (Base) =>
       }
       if (this._dialog !== waiting) return;
       if (!items.length) {
-        this._dialog = {
+        this._state.ask({
           title: t("stat_move"),
           body: html`<p style="overflow-wrap:anywhere"><b>${old.statistic_id}</b></p>${note("mdi:magnify", t("rescue_old_nofit", { unit: old.unit || "–" }), "")}
             <p class="muted">${t("rescue_old_new")}</p>`,
           info: true,
           close: t("rescue_back_step"),
           back,
-        };
+        });
         return;
       }
       let pick = old.target || "";
       let query = "";
       const option = (id, name) => html`<label><input type="radio" name="rescue-successor" .checked=${live(pick === id)}
           @change=${() => { pick = id; this._rescueRedraw(); }} /><span>${name}${id ? html`<span class="muted small">${id}</span>` : nothing}</span></label>`;
-      this._dialog = {
+      this._state.ask({
         title: t("stat_move"),
         body: () => {
           const found = items.filter((i) => has(`${i.name} ${i.entity_id}`, query));
@@ -202,7 +202,7 @@ export const RescueSuccessors = (Base) =>
           if (pick) pairs[old.statistic_id] = pick;
           this._assignOlds(shown, pairs, (now) => this._askOlds(now, entry));
         },
-      };
+      });
     }
 
     _oldWaiting(title, back) {
@@ -213,12 +213,12 @@ export const RescueSuccessors = (Base) =>
         close: this.t(back ? "rescue_back_step" : "window_close"),
         back,
       };
-      this._dialog = waiting;
+      this._state.ask(waiting);
       return waiting;
     }
 
     _oldFailed(waiting, err) {
-      if (this._dialog === waiting) this._dialog = undefined;
+      if (this._dialog === waiting) this._state.close();
       this._showToast(this._errorText(err));
     }
 

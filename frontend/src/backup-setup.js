@@ -91,7 +91,7 @@ export const BackupSetup = (Base) =>
     }
 
     async _applyBackupSetup(changes, done, { thenBackup = false } = {}) {
-      this._working = "backup_setup";
+      this._state.begin("backup_setup");
       try {
         await this.hass.callWS({ type: "backup/config/update", ...changes });
         this._showToast(this.t(done));
@@ -99,7 +99,7 @@ export const BackupSetup = (Base) =>
         this._showToast(this._errorText(err));
         return;
       } finally {
-        this._working = null;
+        this._state.end();
       }
       await Promise.all([this._loadHealth(true), this._loadRetention()]);
       if (thenBackup) this._confirmBackupNow();
@@ -111,7 +111,7 @@ export const BackupSetup = (Base) =>
       const { database_possible: possible, database_addon: addon } = this._small || {};
       const has = possible === false || (addon ? s.allApps || s.apps.includes(addon) : s.database);
       const names = s.used.map((id) => this._setupAgentName(s.agents.find((a) => a.id === id) || { id })).join(", ");
-      this._dialog = {
+      this._state.ask({
         title: t("setup_daily"),
         body: html`<p>${t("setup_daily_text")}</p>
           <p>${names ? t("setup_daily_places", { places: names }) : html`<span class="warn-text">${t("setup_daily_no_place")}</span>`}</p>
@@ -122,18 +122,18 @@ export const BackupSetup = (Base) =>
           const create = has ? undefined : await this._databaseChange(addon);
           if (create !== null) await this._applyBackupSetup({ schedule: { recurrence: "daily" }, ...(create ? { create_backup: create } : {}) }, "setup_daily_done");
         },
-      };
+      });
     }
 
     /** A place is there, but Home Assistant's own first setup (key, emergency kit) is not done. */
     _askFirstSetup(away) {
       const t = this.t;
-      this._dialog = {
+      this._state.ask({
         title: t("setup_first"),
         body: html`<p>${t("setup_first_text", { place: away.map((a) => this._setupAgentName(a)).join(", ") })}</p>`,
         confirm: t("setup_open"),
         action: () => this._navigate("/config/backup"),
-      };
+      });
     }
 
     /** Home Assistant's switch for its own database file; a database app is in as an app. */
@@ -150,7 +150,7 @@ export const BackupSetup = (Base) =>
 
     _askDatabase(addon) {
       const t = this.t;
-      this._dialog = {
+      this._state.ask({
         title: t("setup_database"),
         body: html`<p>${t("setup_database_text")}</p>`,
         confirm: t("setup_database"),
@@ -158,7 +158,7 @@ export const BackupSetup = (Base) =>
           const create = await this._databaseChange(addon);
           if (create) await this._applyBackupSetup({ create_backup: create }, "setup_database_done");
         },
-      };
+      });
     }
 
     _askUsePlace(free) {
@@ -167,7 +167,7 @@ export const BackupSetup = (Base) =>
       this._setupPick = free[0].id;
       // daily backups by default only when nothing else makes backups
       this._setupDaily = off && (this._health?.backups?.checks || []).some((c) => c.key === "schedule" && c.status === "warning");
-      this._dialog = {
+      this._state.ask({
         title: t("setup_use_place"),
         body: () => html`<p>${t("setup_use_text")}</p>
           <fieldset class="move-pick">
@@ -200,7 +200,7 @@ export const BackupSetup = (Base) =>
             { thenBackup: true }
           );
         },
-      };
+      });
     }
 
     async _loadRetention() {
@@ -239,12 +239,12 @@ export const BackupSetup = (Base) =>
       const set = (change) => {
         this._retentionPick = { ...this._retentionPick, ...change };
         const { kind, copies } = this._retentionPick;
-        this._dialog = { ...this._dialog, disabled: kind === "number" && !(Number.isInteger(copies) && copies >= 1 && copies <= 999) };
+        this._state.change({ disabled: kind === "number" && !(Number.isInteger(copies) && copies >= 1 && copies <= 999) });
       };
       const option = (kind, text) => html`<label>
         <input type="radio" name="retention" .checked=${this._retentionPick.kind === kind} @change=${() => set({ kind })} /><span>${text}</span></label>`;
       const rotates = LOCAL.has(id) && this._overview?.options?.backup_rotation;
-      this._dialog = {
+      this._state.ask({
         title: name,
         body: () => html`<fieldset class="move-pick">
             <legend class="small">${t("ret_title")}</legend>
@@ -266,7 +266,7 @@ export const BackupSetup = (Base) =>
           const retention = kind === "same" ? null : { copies: kind === "number" ? copies : null, days: null };
           await this._applyBackupSetup(alone ? { retention } : { agents: { [id]: { retention } } }, "ret_done");
         },
-      };
+      });
     }
 
     /** Which place: opens Home Assistant's own setup for it. */
@@ -275,20 +275,20 @@ export const BackupSetup = (Base) =>
       const loaded = this.hass?.config?.components || [];
       const places = PLACES.filter((p) => !p.needs || loaded.includes(p.needs));
       const open = (path) => {
-        this._dialog = undefined;
+        this._state.close();
         this._navigate(path);
       };
       const name = (p) => p.name || t(`setup_place_${p.key}`);
       const steps = (p) => {
-        this._dialog = {
+        this._state.ask({
           title: name(p),
           body: html`<ol class="setup-steps">${[1, 2, 3].map((n) => html`<li>${t(`setup_${p.key}_${n}`)}</li>`)}</ol>
             <p class="muted small">${t("setup_back")}</p>`,
           confirm: t("setup_open"),
           action: () => open(p.path),
-        };
+        });
       };
-      this._dialog = {
+      this._state.ask({
         title: t("setup_place"),
         body: html`<p>${t("setup_place_text")}</p>
           <ul class="setup-places">${places.map((p) => html`<li><button class="btn" @click=${() => (p.steps ? steps(p) : open(p.path))}>
@@ -296,6 +296,6 @@ export const BackupSetup = (Base) =>
           <p class="muted small">${t("setup_back")}</p>`,
         info: true,
         close: t("cancel"),
-      };
+      });
     }
   };

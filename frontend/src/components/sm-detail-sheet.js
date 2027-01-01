@@ -394,7 +394,7 @@ export class SmDetailSheet extends LightElement {
 
   _confirmLeanSetup(tpl, r) {
     const t = this.t;
-    this.host._dialog = {
+    this.host._state.ask({
       title: t("tpl_direct"),
       body: html`<p>${t("tpl_direct_confirm")}</p>
         <ul>
@@ -406,18 +406,18 @@ export class SmDetailSheet extends LightElement {
         <details><summary class="small">${t("tpl_direct_yaml")}</summary><pre class="small">${r.yaml}</pre></details>`,
       confirm: t("tpl_direct"),
       action: () => this.host._leanSetup(tpl),
-    };
+    });
   }
 
   _confirmLeanRemove(entityId, setUp) {
     const t = this.t;
-    this.host._dialog = {
+    this.host._state.ask({
       title: t("tpl_remove"),
       body: html`<p>${t(setUp.excluded_by_us ? "tpl_remove_confirm" : "tpl_remove_confirm_kept", { ids: setUp.entity_ids.join(", "), id: entityId })}</p>`,
       confirm: t("tpl_remove"),
       danger: true,
       action: () => this.host._leanRemove(entityId),
-    };
+    });
   }
 
   async _buildTemplate(tpl) {

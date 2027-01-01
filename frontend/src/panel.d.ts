@@ -5,6 +5,7 @@
 // its name only: scripts/check-fields.mjs refuses a field or method nobody sets.
 import type { LitElement, TemplateResult } from "lit";
 import type { Commands } from "./api.js";
+import type { PanelState } from "./state.js";
 
 type Maybe<T> = T | null | undefined;
 
@@ -27,10 +28,15 @@ export class PanelBase extends LitElement {
   /** Ask the backend. */
   _ws<K extends keyof Commands>(type: K, data?: object): Promise<Commands[K]>;
 
-  _overview: Maybe<Commands["overview"]>;
-  _entities: Maybe<Commands["entities"]>;
+  /** what all pages share (state.js); only its methods change it */
+  readonly _state: PanelState;
+  get _overview(): PanelState["overview"];
+  get _entities(): PanelState["entities"];
+  get _health(): PanelState["health"];
+  get _working(): PanelState["working"];
+  get _dialog(): PanelState["dialog"];
+
   _backups: Maybe<Commands["backups"]>;
-  _health: Maybe<Commands["health"]>;
   _unused: Maybe<Commands["unused_statistics"]>;
   _dead: Maybe<Commands["dead_entities"]>;
   _switched: Maybe<Commands["switched_off"]>;
@@ -46,7 +52,6 @@ export class PanelBase extends LitElement {
   _influxList: Maybe<Commands["influx_entities"]>;
   _archive: Maybe<Commands["influx_archive"]>;
   _grafana: Maybe<Commands["grafana_status"]>;
-  _dialog: Maybe<Dialog>;
 
   /** the panel's shadow root: what a query finds there is known to the caller only */
   readonly renderRoot: any;

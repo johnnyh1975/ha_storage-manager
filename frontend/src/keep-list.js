@@ -243,7 +243,7 @@ export const KeepList = (Base) =>
         const area = x.rule.startsWith("area:");
         const keep = this._keepLabel(String(x.days));
         const send = async (yes) => {
-          this._working = "keep";
+          this._state.begin("keep");
           try {
             await this._ws("keep_lapsed", { entity_ids: x.entity_ids, keep: yes });
             await Promise.all([this._loadEntities(), this._loadOverview()]);
@@ -251,7 +251,7 @@ export const KeepList = (Base) =>
           } catch (err) {
             this._showToast(this._errorText(err));
           } finally {
-            this._working = null;
+            this._state.end();
           }
         };
         return html`<div class="hs-part warning keep-note lapsed"><h3><ha-icon icon="mdi:alert-outline"></ha-icon>

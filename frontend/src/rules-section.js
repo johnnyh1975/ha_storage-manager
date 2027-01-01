@@ -210,7 +210,7 @@ export const RulesSection = (Base) =>
       // not to be confirmed at all, whatever is ticked
       const stop = damaged || (deletes && !p.safety.space.ok);
       this._yes = false;
-      this._dialog = {
+      this._state.ask({
         title: t(tier ? "group_rule_confirm_title" : "group_rule_remove_title", { name }),
         typed: deletes && p.deletes >= TYPED_FROM ? p.deletes : 0,
         body: () => html`${this._damagedNote(damaged)}<p>${tier ? t(reaches, { n: n(p.entities), tier: this._keepLabel(tier) }) : t("group_rule_remove_body")}</p>
@@ -232,7 +232,7 @@ export const RulesSection = (Base) =>
         wait: damaged ? t("cl_damaged_title") : !stop && tick ? t("copy_yes_wait") : undefined,
         // only what this preview listed goes right away
         action: () => this._saveRule("group_rule", { key, tier, expect: ids }, tier),
-      };
+      });
     }
 
     /** What the rule's members hold for good, before and after: two bars. */
@@ -256,7 +256,7 @@ export const RulesSection = (Base) =>
     /** Save a rule; a stopped safety chain leaves it unset and says why. */
     async _saveRule(command, payload, setting, said = null) {
       const t = this.t;
-      this._working = command;
+      this._state.begin(command);
       try {
         const res = await this._ws(command, payload);
         if (res?.blocked) {
@@ -271,7 +271,7 @@ export const RulesSection = (Base) =>
       } catch (err) {
         this._showToast(this._errorText(err));
       } finally {
-        this._working = null;
+        this._state.end();
       }
     }
 
@@ -324,7 +324,7 @@ export const RulesSection = (Base) =>
       }
       const deletes = !!p.safety;
       const damaged = deletes && this._dbDamaged();
-      this._dialog = {
+      this._state.ask({
         title: t("evret_confirm_title", { type: e.event_type }),
         body: html`${this._damagedNote(damaged)}<p>${t("evret_confirm", { tier: this._tierLabel(String(days)) })}</p>
           ${e.logbook ? html`<p class="small">${t("evret_logbook")}</p>` : nothing}
@@ -336,7 +336,7 @@ export const RulesSection = (Base) =>
         disabled: damaged || (deletes && !p.safety.space.ok),
         wait: damaged ? t("cl_damaged_title") : undefined,
         action: () => this._saveRule("event_retention", payload, days),
-      };
+      });
       return undefined;
     }
 
