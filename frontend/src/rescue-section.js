@@ -13,6 +13,7 @@ const PARTS = { back: ["rescue_back", "rescue_was_back"], gap: ["rescue_gone", "
 
 const line = (icon, text, kind = "") => html`<p class="rescue-line ${kind}"><ha-icon icon=${icon}></ha-icon><span>${text}</span></p>`;
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const RescueSection = (Base) =>
   class extends Base {
     /** What there is to read from, for the section; without an answer there is no section. */

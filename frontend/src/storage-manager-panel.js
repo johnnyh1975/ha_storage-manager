@@ -97,7 +97,10 @@ const COG = "M12,15.5A3.5,3.5 0 0,1 8.5,12A3.5,3.5 0 0,1 12,8.5A3.5,3.5 0 0,1 15
 // marks the browser history step of an open dialog or detail sheet
 const OWN_STEP = "storageManagerOpen";
 
-class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(InfluxKeep(InfluxSection(InfluxList(InfluxRefused(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(KeepList(RulesSection(CleanupSection(ActivitySection(OverviewSection(MeterJumps(DbHealth(HealthSection(DatabaseSection(DeletePreview(LitElement))))))))))))))))))))))) {
+// each section adds its part; what they share is described in panel.d.ts
+const Base = /** @type {typeof import("./panel.js").PanelBase} */ (/** @type {unknown} */ (LitElement));
+
+class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(InfluxKeep(InfluxSection(InfluxList(InfluxRefused(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(KeepList(RulesSection(CleanupSection(ActivitySection(OverviewSection(MeterJumps(DbHealth(HealthSection(DatabaseSection(DeletePreview(Base))))))))))))))))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
@@ -121,8 +124,6 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     _influxList: { state: true },
     _grafana: { state: true },
     _sources: { state: true },
-    _grafanaAt: { state: true },
-    _grafanaCopy: { state: true },
     _grafanaLoading: { state: true },
     _grafanaPage: { state: true },
     _grafanaShown: { state: true },
@@ -504,7 +505,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     const mine = (ov?.history || []).filter((entry) => entry.request_id === request);
     const done = mine.find((entry) => entry.action !== "interrupted");
     const cut = mine.find((entry) => entry.action === "interrupted");
-    const err = new Error(done ? "lost_ran" : cut ? "lost_interrupted" : "lost_unknown");
+    const err = /** @type {import("./panel.js").ActionError} */ (new Error(done ? "lost_ran" : cut ? "lost_interrupted" : "lost_unknown"));
     err.action = done ? done.action : cut?.details?.interrupted_action;
     // it ran, but a safety step stopped it or a step failed: said as such
     err.details = done?.details;
@@ -791,7 +792,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
   }
 
   async _loadStatsPlan() {
-    const d = this._statsDraft || {};
+    const d = /** @type {{ stats?: number, energy?: number }} */ (this._statsDraft || {});
     this._statsPlan = null;
     try {
       this._statsPlan = await this._ws("statistics_age_plan", { stats_months: d.stats ?? null, energy_months: d.energy ?? null });
@@ -801,7 +802,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
   }
 
   async _saveStatsRetention(apply) {
-    const d = this._statsDraft || {};
+    const d = /** @type {{ stats?: number, energy?: number }} */ (this._statsDraft || {});
     this._working = "statistics_retention";
     try {
       this._statsRet = await this._ws("statistics_retention", { stats_months: d.stats ?? null, energy_months: d.energy ?? null });
@@ -1319,6 +1320,10 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
    * Preview changes ({entity: {value, row}}), ask, then apply. ask: false applies at once
    * when nothing is deleted; `said` is the message then (text, and undo for its button).
    */
+  /**
+   * @param {any} chosen
+   * @param {{ ask?: boolean, text?: string, undo?: any }} [options]
+   */
   async _applyChanges(chosen, { ask = true, text, undo } = {}) {
     const t = this.t;
     const retention = {};
@@ -1776,7 +1781,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     const repackOk = repackPlan
       ? !!repackPlan.method && (repackPlan.free_pages_bytes > 0 || repackPlan.can_convert)
       : data.disk.free > (data.database.size || 0) * 1.1;
-    const hogBytes = scan.hogs.reduce((a, h) => a + (h.size_bytes || 0), 0);
+    const hogBytes = /** @type {any[]} */ (scan.hogs).reduce((a, h) => a + (h.size_bytes || 0), 0);
     return html`
       ${this._section("files", {
         title: t("files_hogs_n", { n: scan.hogs.length }),

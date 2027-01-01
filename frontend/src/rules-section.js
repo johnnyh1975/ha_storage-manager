@@ -5,6 +5,7 @@ import { html, nothing } from "lit";
 import { TYPED_FROM, bytes, number } from "./format.js";
 import { tierDays } from "./database-section.js";
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const RulesSection = (Base) =>
   class extends Base {
     _renderRulesTab() {

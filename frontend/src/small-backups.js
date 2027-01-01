@@ -7,6 +7,7 @@ const EVERY = [1, 2, 3, 4, 6, 8, 12];
 const KEEP = [4, 8, 12, 16, 24, 48];
 const REASONS = new Set(["no_key", "apps", "busy", "failed", "location", "no_location", "no_space", "not_verified", "unavailable"]);
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const SmallBackups = (Base) =>
   class extends Base {
     async _loadSmall() {
@@ -51,9 +52,11 @@ export const SmallBackups = (Base) =>
       const s = this._small;
       this._smallDraft = { every: s.every, keep: s.keep, database: s.database, agents: [...s.agents], addons: [...(s.addons || [])] };
       // the database add-on has a choice of its own
+      /** @type {{ slug: string, name: string }[]} */
       const apps = (this._overview?.data?.addons?.items || []).filter((a) => a.slug !== s.database_addon).sort((a, b) => a.name.localeCompare(b.name));
       // chosen, but not there any more: listed, so that they can be taken out
       for (const slug of s.addons || []) if (slug !== s.database_addon && !apps.some((a) => a.slug === slug)) apps.push({ slug, name: t("small_app_gone", { name: slug }) });
+      /** @type {import("./panel.js").Place[]} */
       const places = [...s.places];
       for (const id of s.agents) if (!places.some((p) => p.id === id)) places.push({ id, name: "", gone: true });
       const there = this._overview?.data?.backups?.small || {};

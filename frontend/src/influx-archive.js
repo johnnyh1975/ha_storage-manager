@@ -24,6 +24,7 @@ const FILTERS = {
   all: () => true,
 };
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const InfluxArchive = (Base) =>
   class extends Base {
     // ----------------------------------------------------------- the state
@@ -132,7 +133,10 @@ export const InfluxArchive = (Base) =>
       else this._archiveSwitch([id], false);
     }
 
-    /** A question about something that goes for good: in red, with a tick. */
+    /**
+     * A question about something that goes for good: in red, with a tick.
+     * @param {{ title: string, about?: unknown, confirm: string, action: () => unknown, lines: () => unknown }} ask
+     */
     _archiveRed({ title, about = nothing, confirm, action, lines }) {
       this._yes = false;
       this._dialog = {
@@ -257,7 +261,10 @@ export const InfluxArchive = (Base) =>
       return last.left_out && !last.error ? ` ${this.t("arch_left_out", { n: number(last.left_out, this.lang) })}` : "";
     }
 
-    /** Why it stopped, in words: never a key, never a gap where a number is missing. */
+    /**
+     * Why it stopped, in words: never a key, never a gap where a number is missing.
+     * @param {{ error: string, reason?: string, detail?: string }} why
+     */
     _archiveWhy({ error, reason, detail }) {
       const said = (key, vars) => { const text = this.t(key, vars); return text === key ? this.t("arch_failed") : text; };
       if (error === "failed") return this.t("arch_failed");
@@ -353,6 +360,7 @@ export const InfluxArchive = (Base) =>
 
     async _archiveLookFirst(days, longer) {
       this._working = "archive";
+      /** @type {any} */
       let p;
       try {
         p = await this._ws("influx_archive_shorten", { days, dry_run: true });
@@ -372,7 +380,7 @@ export const InfluxArchive = (Base) =>
       const before = this._influx.archive.last?.at;
       try {
         const status = await this._ws("influx_archive_shorten", { days: p.days, expect: p.plan });
-        this._influx = { ...this._influx, archive: status };
+        this._influx = { ...this._influx, archive: /** @type {any} */ (status) };
         this._archiveDraft = undefined;
         this._archiveEnd = { before, longer, until: Date.now() + END_WITHIN };
       } catch (err) {

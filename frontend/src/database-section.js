@@ -44,6 +44,7 @@ export function statusIs(r, status) {
 
 /** "every 2 s" / "every 5 min" / "12× per day" from rows in the last 24 h. */
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const DatabaseSection = (Base) =>
   class extends Base {
     // ------------------------------------------------------------ helpers
@@ -127,6 +128,10 @@ export const DatabaseSection = (Base) =>
       }
     }
 
+    /**
+     * @param {string} entityId
+     * @param {{ at?: number }} [options]
+     */
     async _openDetail(entityId, { at } = {}) {
       const loading = { entity_id: entityId, loading: true };
       if (this._keepEdit?.sheet) this._keepEdit = { ...this._keepEdit, sheet: undefined };
@@ -191,6 +196,11 @@ export const DatabaseSection = (Base) =>
      * A card of the Database tab: a target of the jump bar, and folding if
      * ``fold`` is set. ``state`` names what the fold state belongs to: when
      * it changes (a new problem), the default applies again.
+     */
+    /**
+     * @param {string} key
+     * @param {{ title: unknown, meta?: unknown, badge?: unknown, actions?: unknown, fold?: boolean, open?: boolean, state?: string, icon?: string, sub?: unknown, value?: unknown, warn?: boolean }} head
+     * @param {() => unknown} body
      */
     _section(key, { title, meta = nothing, badge = nothing, actions = nothing, fold = false, open = false, state = "", icon = "", sub = "", value = "", warn = false }, body) {
       const foldKey = state ? `${key}:${state}` : key;
@@ -292,7 +302,11 @@ export const DatabaseSection = (Base) =>
       this._limit = FIRST;
     }
 
-    /** Open the Database tab at a section; with ``view`` the entity list is prepared (drill-down). */
+    /**
+     * Open the Database tab at a section; with ``view`` the entity list is prepared (drill-down).
+     * @param {string} key
+     * @param {{ view?: string, orphans?: boolean, sort?: string, facets?: object, advice?: boolean }} [show]
+     */
     async _goTo(key, { view, orphans, sort, facets, advice } = {}) {
       const tab = SECTION_TAB[key] || "database";
       if (this._tab !== tab) this._setTab(tab);
@@ -810,13 +824,6 @@ export const DatabaseSection = (Base) =>
         ${absent.length
           ? html`<details class="copy-more kinds-absent"><summary class="linklike">${t("kinds_absent", { n: absent.length })}</summary>${absent.map((k) => this._renderKind(k))}</details>`
           : nothing}`;
-    }
-
-    async _openKinds() {
-      this._setTab("rules");
-      this._setFold("kinds", true);
-      await this.updateComplete;
-      this.renderRoot.getElementById?.("sec-kinds")?.scrollIntoView({ block: "start" });
     }
 
     /** An explanation as one sentence; the rest (and more paragraphs) under "More about it". */
@@ -1746,7 +1753,7 @@ export const DatabaseSection = (Base) =>
     _shortOptions(current) {
       const usual = [...Object.keys(LONG_DAYS), ...TIER_ORDER.slice(1)];
       return (tierDays(current) && !usual.includes(current) ? [...usual, current] : usual)
-        .filter((k) => !this._isLonger(k)).sort((a, b) => (tierDays(b) - tierDays(a)) || (a === "excluded") - (b === "excluded"));
+        .filter((k) => !this._isLonger(k)).sort((a, b) => (tierDays(b) - tierDays(a)) || /** @type {any} */ (a === "excluded") - /** @type {any} */ (b === "excluded"));
     }
 
     /** One tier for everything ticked; what something reads for longer stays, as in its own list. */
@@ -1758,7 +1765,10 @@ export const DatabaseSection = (Base) =>
       if (n) this._showToast(this.t("bulk_locked", { n }));
     }
 
-    /** Whether longer is possible and in force, and what is left to do by hand (keep_longer.py). */
+    /**
+     * Whether longer is possible and in force, and what is left to do by hand (keep_longer.py).
+     * @returns {import("./panel.js").KeepLonger}
+     */
     _keepLonger() {
       return this._entities?.keep_longer || this._overview?.data?.recorder?.keep_longer || {};
     }
@@ -2017,7 +2027,7 @@ export const DatabaseSection = (Base) =>
       const t = this.t;
       const locked = this._overview.data.recorder.locked_settings || {};
       const settings = Object.fromEntries(Object.entries(st.settings).filter(([k, v]) => !(k in locked) && v !== "" && v !== undefined));
-      const eff = this._overview.data.recorder.effective_settings || {};
+      const eff = /** @type {Record<string, any>} */ (this._overview.data.recorder.effective_settings || {});
       const current = Number(eff.purge_keep_days);
       // emptied: the line goes from the file and Home Assistant's default applies
       const emptied = settings.purge_keep_days === null;

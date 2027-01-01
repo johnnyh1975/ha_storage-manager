@@ -6,6 +6,7 @@ import { bytes, number } from "./format.js";
 const DAY = 86400;
 const UNDO_DAYS = 14;
 
+/** @param {typeof import("./panel.js").PanelBase} Base */
 export const InfluxKeep = (Base) =>
   class extends Base {
     /** Where values can be deleted, the times; else nothing. */
@@ -178,6 +179,7 @@ export const InfluxKeep = (Base) =>
       if (this._influxCounting) return; // the control stays, so that the focus does too
       this._influxCounting = true;
       this._working = "influx";
+      /** @type {any} */
       let p;
       try {
         p = await this._ws("influx_keep", { ...change, dry_run: true });
