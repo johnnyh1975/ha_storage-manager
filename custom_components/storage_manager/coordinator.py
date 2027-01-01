@@ -1004,18 +1004,6 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         self.hass.bus.async_fire(EVENT_NIGHTLY_RUN, summary)
         return summary
 
-    # ------------------------------------------------------------------
-    # statistics nobody needs
-    # ------------------------------------------------------------------
-
-    # ------------------------------------------------------------------
-    # inspector and time window
-    # ------------------------------------------------------------------
-
-    # ------------------------------------------------------------------
-    # folder explorer
-    # ------------------------------------------------------------------
-
     async def async_refresh_locked(self, *, ask: bool = False) -> None:
         """Read again which recorder settings the user's own YAML sets.
 
@@ -1072,26 +1060,6 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         known.update(er.async_get(self.hass).entities)
         return known
 
-    # ------------------------------------------------------------------
-    # backups
-    # ------------------------------------------------------------------
-
-    # ------------------------------------------------------------------
-    # entity table for the panel
-    # ------------------------------------------------------------------
-
-    # ------------------------------------------------------------------
-    # recommendations
-    # ------------------------------------------------------------------
-
-    # ------------------------------------------------------------------
-    # cleanup
-    # ------------------------------------------------------------------
-
-    # ------------------------------------------------------------------
-    # health
-    # ------------------------------------------------------------------
-
     def adjust_analysis(self, by_tier: dict[int, list[str]]) -> None:
         """Update cached sizes after a purge so the UI reflects it at once."""
         analysis = self.store.data.analysis
@@ -1126,15 +1094,9 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         self.store.analysis_changed()
         self.store.schedule_save()
 
-    # ------------------------------------------------------------------
-    # cleanup and undo: the services do the work, the API stays here
-    # ------------------------------------------------------------------
-
     def cleanup_running(self) -> cleanup.Shown | None:
         """The cleanup that runs now: its targets and since when."""
         return self.cleanup.running
-
-    # ---- dead entities (dead.py) -----------------------------------------
 
     # ---- after disabling: the neighbours (watch.py) -----------------------
 
@@ -1144,10 +1106,6 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         if done:
             await self.async_refresh()
         return done
-
-    # ---- switched-off left-overs (switched_off.py) ------------------------
-
-    # ---- long-term statistics by age (statistics_age.py) ------------------
 
     # ---- recorder settings and exclusions (recorder_settings.py) ----------
 
@@ -1167,8 +1125,6 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         written = await self.recorder_settings.async_sync_package(force=True)
         await self.async_refresh()
         return written
-
-    # ---- states of the settings (settings_copy.py) ---------------------------
 
     # ---- what CleanupService and UndoService use ---------------------------
 
@@ -1191,10 +1147,6 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
     async def async_write_heatmap(self) -> write_heatmap.Heatmap:
         """New states per local hour over the last seven days (write_heatmap.py)."""
         return await write_heatmap.async_heatmap(self.hass)
-
-    # ---- statistic to a successor (statistic_move.py) ------------------
-
-    # ---- meters that jumped (meter_jumps.py) -----------------------------
 
     # ---- statistics out of another database (rescue.py) ----------------
 
@@ -1241,8 +1193,6 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
             return await archive.async_preview(days)
         return await archive.async_shorten(days, expect)
 
-    # ---- Grafana (grafana.py) ------------------------------------------
-
     # ---- rules per device and integration (group_rules.py) -------------
 
     async def async_group_rule(
@@ -1262,12 +1212,6 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
             return await self.group_rules.async_preview(key, tier)
         return await self.group_rules.async_set(key, tier, expect=expect)
 
-    # ---- Advice (advice.py)
-
-    # ---- UnusedStatistics (unused_statistics.py)
-
-    # ---- EntityList (entity_list.py)
-
     # ---- Safety (safety_service.py)
 
     def external_backups(self) -> list[external_backups.Tool]:
@@ -1276,7 +1220,3 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         if changed:
             self.store.schedule_save()
         return tools
-
-    # ---- Retention (retention.py)
-
-    # ---- Emergency (emergency.py)
