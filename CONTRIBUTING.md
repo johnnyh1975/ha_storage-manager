@@ -44,6 +44,7 @@ Three standards of equal weight. Architecture rules 1 and 3 to 6 and rule 6 for 
 6. **Every fix comes with a test that fails without it.** Run it once without the fix to see that. Tests live in the file of the module they test (`tests/test_<module>.py`); helpers several files use are in `tests/helpers.py`. Run `bash scripts/check_all.sh`; every module needs 95 % line coverage.
 7. **Keep fixes and refactoring separate.** A pull request either corrects behaviour or reorganises code. When a fix needs refactoring first, that is a pull request of its own. Adding types to the lines a fix changes, or replacing copies of a wrong formula with one function, is part of the fix.
 8. **Small pull requests.** Aim for at most about 500 new lines in the backend, without tests. One that has to be larger gets a second, independent review.
+9. **Short functions.** At most 15 ways through a function; `scripts/check_complexity.py` refuses more. The older ones above that are listed there with their number, and the list only gets shorter: split one before you add to it.
 
 ### Panel (UX)
 

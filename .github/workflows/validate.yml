@@ -435,6 +435,8 @@ jobs:
         run: ruff check .
       - name: Run ruff format check
         run: ruff format --check .
+      - name: Check that no function gets too many branches
+        run: python3 scripts/check_complexity.py
 
   typing:
     name: Typing (mypy --strict)

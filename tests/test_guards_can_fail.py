@@ -217,6 +217,43 @@ def test_coverage_an_empty_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert guard.main() == 1
 
 
+# ── check_complexity ──────────────────────────────────────────────────────
+
+
+def _branches(name: str, ways: int) -> str:
+    """A function with so many ways through it."""
+    return f"def {name}(x):\n" + "    if x:\n        x += 1\n" * (ways - 1) + "    return x\n"
+
+
+@pytest.mark.parametrize(
+    ("ways", "known", "result", "said"),
+    [
+        (15, {}, 0, "OK"),
+        (16, {}, 1, "a.py:f: 16 ways"),
+        (16, {"a.py:f": 16}, 0, "OK"),
+        (17, {"a.py:f": 16}, 1, "grew from 16 to 17"),
+        (16, {"a.py:f": 20}, 1, "set it to 16"),
+        (15, {"a.py:f": 16}, 1, "remove it"),
+    ],
+)
+def test_complexity(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    ways: int,
+    known: dict[str, int],
+    result: int,
+    said: str,
+) -> None:
+    """A new function above the limit, one that grew, and an entry no longer needed."""
+    guard = _load("check_complexity")
+    (tmp_path / "a.py").write_text(_branches("f", ways))
+    monkeypatch.setattr(guard, "COMPONENT", tmp_path)
+    monkeypatch.setattr(guard, "KNOWN", known)
+    assert guard.main() == result
+    assert said in capsys.readouterr().out
+
+
 # ── check_silent_excepts ──────────────────────────────────────────────────
 
 

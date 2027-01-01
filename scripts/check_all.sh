@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo "== ruff";          ruff check . && ruff format --check .
+echo "== complexity";    python3 scripts/check_complexity.py
 echo "== mypy";          mypy
 echo "== translations";  python3 scripts/check_translations.py
 echo "== consistency";   python3 scripts/check_consistency.py
