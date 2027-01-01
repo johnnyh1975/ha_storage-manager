@@ -224,8 +224,8 @@ async def test_apply_is_logged_when_nothing_older_is_expected(hass: HomeAssistan
         patch.object(
             safety_mod, "async_run", AsyncMock(return_value={"steps": [], "backup": None})
         ),
-        patch.object(coordinator.undo, "planned", return_value=True),
-        patch.object(coordinator.undo, "async_protect", AsyncMock(return_value=undo_info)),
+        patch.object(coordinator.undo_files, "planned", return_value=True),
+        patch.object(coordinator.undo_files, "async_protect", AsyncMock(return_value=undo_info)),
         patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)) as purge,
         patch.object(coordinator, "schedule_reanalysis"),
     ):
@@ -362,7 +362,7 @@ async def test_apply_does_not_purge_entities_excluded_before(hass: HomeAssistant
             "async_safety",
             AsyncMock(return_value={"steps": [], "backup": None}),
         ),
-        patch.object(coordinator.undo, "async_protect", AsyncMock(return_value=None)),
+        patch.object(coordinator.undo_files, "async_protect", AsyncMock(return_value=None)),
         patch.object(database, "async_purge_entities", purge),
     ):
         await coordinator.async_apply_recorder_changes(

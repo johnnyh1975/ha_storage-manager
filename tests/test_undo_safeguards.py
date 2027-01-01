@@ -43,7 +43,7 @@ async def _device_rule_then_shorter(hass: HomeAssistant):
     key = f"device:{home['device']}"
     with (
         patch.object(
-            coordinator.undo,
+            coordinator.undo_files,
             "async_protect",
             AsyncMock(return_value={"id": "abc2", "rows": {"states": 3}}),
         ),
@@ -58,7 +58,7 @@ async def _device_rule_then_shorter(hass: HomeAssistant):
 async def test_kept_count_and_preview_for_a_rule(hass: HomeAssistant) -> None:
     """The kept rule is counted, the preview says so and does not offer it."""
     coordinator, key = await _device_rule_then_shorter(hass)
-    entry = coordinator.undo.entry("abc2")
+    entry = coordinator.undo_files.entry("abc2")
     _back, kept, _again = await coordinator.undo.async_without_shortening(
         coordinator.undo.settings_back(entry, 0)
     )
@@ -189,7 +189,7 @@ async def test_the_start_after_a_cut_undo_checks_again(hass: HomeAssistant) -> N
     from .test_group_rules import _purged_keep
 
     coordinator, x = await _tier_three_with_neighbours(hass)
-    back = coordinator.undo.settings_back(coordinator.undo.entry("ab2"), 0)
+    back = coordinator.undo.settings_back(coordinator.undo_files.entry("ab2"), 0)
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
         await coordinator.async_group_rule("integration:plug", "drop")
     await coordinator.undo.async_settings_after_cut(back)
@@ -231,7 +231,7 @@ async def test_a_dashboard_still_protects_in_the_undo_check(hass: HomeAssistant)
         assert (await coordinator.async_group_rule("integration:plug", "1"))["blocked"] is None
     coordinator.usage.invalidate()
     _back, kept, again = await coordinator.undo.async_without_shortening(
-        coordinator.undo.settings_back(coordinator.undo.entry("ab1"), 0)
+        coordinator.undo.settings_back(coordinator.undo_files.entry("ab1"), 0)
     )
     assert (kept, again) == (0, 0)
     await _undo_settings_only(coordinator, "ab1")
@@ -277,7 +277,7 @@ async def test_a_dashboard_that_cannot_be_read_does_not_protect_in_the_undo_chec
 
     with patch.object(coordinator.usage, "async_get", unreadable):
         _back, kept, _again = await coordinator.undo.async_without_shortening(
-            coordinator.undo.settings_back(coordinator.undo.entry("ab1"), 0)
+            coordinator.undo.settings_back(coordinator.undo_files.entry("ab1"), 0)
         )
         await _undo_settings_only(coordinator, "ab1")
     coordinator.usage.invalidate()

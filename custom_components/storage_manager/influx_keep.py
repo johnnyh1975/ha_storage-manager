@@ -395,7 +395,7 @@ class InfluxKeep:
 
     async def _async_room(self) -> int:
         """Bytes for a new Undo file: an earlier change keeps its way back."""
-        config_dir, spare = self._c.hass.config.config_dir, self._c.undo.undone_ids()
+        config_dir, spare = self._c.hass.config.config_dir, self._c.undo_files.undone_ids()
         kept = await self._c.hass.async_add_executor_job(
             lambda: undo.kept_bytes(config_dir, spare=spare)
         )
@@ -515,7 +515,7 @@ class InfluxKeep:
         data["keep_apart"] = sorted(apart | job.places.mixed)
         data["keep_last"] = None
         data["archive"]["keep"] = after.archive
-        self._c.renames.remember()
+        self._c.entity_refs.remember()
         # what is there changes with it: measure anew
         self._c.influx.watch.steady()
 
@@ -583,7 +583,7 @@ class InfluxKeep:
         self._c.async_update_listeners()
 
     async def _async_export(self, client: InfluxClient, job: _Job) -> dict[str, Any]:
-        hass, service = self._c.hass, self._c.undo
+        hass, service = self._c.hass, self._c.undo_files
         config_dir = hass.config.config_dir
         spare = service.undone_ids()
         undo_id = undo.new_id()
@@ -721,7 +721,7 @@ class InfluxKeep:
         connection = (await self._target()).connection
         if connection is None or connection.target != info["target"]:
             raise InfluxError("other_database")
-        entry = self._c.undo.entry(undo_id)
+        entry = self._c.undo_files.entry(undo_id)
         return {
             "created": info["created"],
             "rows": {"influx": info["points"]},
@@ -749,7 +749,7 @@ class InfluxKeep:
             connection = (await self._target()).connection
             if connection is None:  # pragma: no cover - gone since the preview
                 raise InfluxError("not_connected")
-            after = self._times.changed(self._back(self._c.undo.entry(undo_id)))
+            after = self._times.changed(self._back(self._c.undo_files.entry(undo_id)))
             self._data["keep"], self._data["keep_own"] = after.default, after.own
             self._data["keep_last"] = None
             self._data["archive"]["keep"] = after.archive
@@ -771,7 +771,7 @@ class InfluxKeep:
                 raise
             finally:
                 self._tell(None)
-            self._c.undo.mark_undone(undo_id)
+            self._c.undo_files.mark_undone(undo_id)
             self._c.influx.watch.steady()
             result: Undone = {"added": {"influx": sent}}
             self._c.store.log("undo", 0, {"undo_id": undo_id, **result})

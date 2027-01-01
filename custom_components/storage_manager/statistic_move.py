@@ -698,7 +698,7 @@ class StatisticMove:
         async with self._c.lock:
             self._c.set_busy("move_statistic")
             try:
-                planned = self._c.undo.planned(["statistics"])
+                planned = self._c.undo_files.planned(["statistics"])
                 try:
                     safety_result = await self._c.async_safety(
                         skip_backup=planned, delete_bytes=0, backup_needed=True
@@ -709,7 +709,9 @@ class StatisticMove:
                 if planned:
                     spec = undo.Spec(statistics=sorted({statistic_id, target}))
                     try:
-                        undo_info = await self._c.undo.async_protect(spec, 0, False, safety_result)
+                        undo_info = await self._c.undo_files.async_protect(
+                            spec, 0, False, safety_result
+                        )
                     except safety.SafetyError as err:
                         # like a failed safety step: explained, nothing moved
                         return {**preview, "blocked": err.reason, "detail": err.detail}
@@ -725,7 +727,7 @@ class StatisticMove:
                     if statistic_id in forever and target not in forever:
                         # "keep forever" goes along; the old one keeps it for an Undo
                         self._c.store.data.stats_forever = sorted([*forever, target])
-                        self._c.renames.remember()
+                        self._c.entity_refs.remember()
                     for entry in cut:
                         entry["details"]["moved"] = _moved(done)
                         entry["details"]["rows"] = int(done["old"]["rows"])

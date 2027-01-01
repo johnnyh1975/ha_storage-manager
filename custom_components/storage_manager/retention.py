@@ -245,7 +245,7 @@ class Retention:
         """What follows from the tiers: the number of days, and what a rename has to find."""
         self._c.influx.archive.settle()
         self._c.keep_longer.note()
-        self._c.renames.remember()
+        self._c.entity_refs.remember()
 
     async def async_purge_now(
         self,
@@ -286,7 +286,7 @@ class Retention:
                     for keep_days, ids in sorted(by_tier.items(), reverse=True):
                         before = None if keep_days == 0 else cutoff - keep_days * 86400
                         spec.states.update(dict.fromkeys(ids, before))
-                    result["undo"] = await self._c.undo.async_protect(
+                    result["undo"] = await self._c.undo_files.async_protect(
                         spec, expected, skip_backup, chain
                     )
                 result["backup"] = chain["backup"]

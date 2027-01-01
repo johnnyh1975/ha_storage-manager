@@ -67,7 +67,7 @@ class TimedRuns:
                 if not stopped_by_unload(err):  # a reload stopped it: no failure
                     _LOGGER.warning("Daily step %s failed", step.__name__, exc_info=True)
         # every day: a new device under the id of a rule is known at the next start
-        self._c.renames.remember()
+        self._c.entity_refs.remember()
         # a reload meanwhile closed this instance: the new one runs tomorrow
         if self._c.options[CONF_NIGHTLY_RUN] and not self._c.lock.closed:
             await self._c.async_nightly("schedule")

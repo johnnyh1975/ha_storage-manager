@@ -14,7 +14,7 @@ from homeassistant.util import dt as dt_util
 import pytest
 
 from custom_components.storage_manager import database as database_mod
-from custom_components.storage_manager import health, safety_service, statistics_check
+from custom_components.storage_manager import health, health_service, statistics_check
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
@@ -449,8 +449,8 @@ async def test_health_ws_and_attestations(
     with pytest.raises(HomeAssistantError, match="Unknown confirmation"):
         coordinator.attest("pinky_promise", True)
 
-    assert safety_service._wal_size(None) is None
-    assert safety_service._wal_size(tmp_path / "missing.db") == 0
+    assert health_service._wal_size(None) is None
+    assert health_service._wal_size(tmp_path / "missing.db") == 0
 
 
 async def test_a_failed_health_check_is_tried_again_at_once(hass: HomeAssistant) -> None:

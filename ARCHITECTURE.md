@@ -80,7 +80,7 @@ The parts of the way to the recorder database:
 | Preview | `async_preview`, `dry_run` | What was shown is what goes: a cleanup takes the `plan_id` of its preview, a retention change the entities it named (`expect`) |
 | Lock | `coordinator.lock` | One change to the database at a time, from the safety chain to the last row |
 | Safety chain | `safety.py` | Checks the space and the integrity, and makes the full backup when there is no Undo file; raises `SafetyError` when a step fails |
-| Undo file | `undo_service.async_protect` | Saves the rows; falls back to the full backup, or stops when neither is possible. The options decide which of the two is wanted |
+| Undo file | `undo_files.async_protect` | Saves the rows; falls back to the full backup, or stops when neither is possible. The options decide which of the two is wanted |
 | Running note | `store.async_mark_running` | After a restart in the middle, the activity still has the entry with its Undo |
 | Activity | `store.log` | Says what went, and offers Undo |
 
@@ -129,7 +129,7 @@ The SQL for this is in `database.py`, `undo.py` and the modules named. A repack 
 
 InfluxDB has steps of its own in `influx_keep.py`: a preview, an Undo file and a lock, but not the safety chain, which is about the recorder database.
 
-**Its own files** Storage Manager also removes: Undo files past 14 days or beyond 1 GB, and one that could not be finished (`undo.py`, `undo_service.py`), working copies of a rescue (`rescue.py`, `rescue_backups.py`, `rescue_influx.py`, `rescue_sources.py`, `salvage.py`), its package files (`recorder_config.py`, `influx_filter.py`), and its stored data when the integration is removed (`__init__.py`).
+**Its own files** Storage Manager also removes: Undo files past 14 days or beyond 1 GB, and one that could not be finished (`undo.py`, `undo_files.py`), working copies of a rescue (`rescue.py`, `rescue_backups.py`, `rescue_influx.py`, `rescue_sources.py`, `salvage.py`), its package files (`recorder_config.py`, `influx_filter.py`), and its stored data when the integration is removed (`__init__.py`).
 
 ### Without a person
 

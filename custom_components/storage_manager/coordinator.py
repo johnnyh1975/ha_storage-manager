@@ -98,10 +98,12 @@ from .const import (
 from .dead import DeadEntities
 from .emergency import Emergency
 from .entity_list import EntityList
+from .entity_refs import EntityRefs
 from .errors import ClosingLock, stopped_by_unload
 from .event_retention import EventRetention
 from .findings import Findings
 from .group_rules import GroupRules
+from .health_service import HealthService
 from .influx import Influx
 from .keep_longer import KeepLonger
 from .lean_templates import LeanTemplates, Removed, SetUp
@@ -126,6 +128,7 @@ from .statistics_age import StatisticsAge
 from .store import ManagerStore, SmallState, is_damaged
 from .switched_off import SwitchedOff
 from .thinning import BackupThinning
+from .undo_files import UndoFiles
 from .undo_service import UndoService
 from .unused_statistics import SwitchedOn, Unused, UnusedStatistics
 from .usage_lookup import UsageLookup
@@ -165,6 +168,9 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         self.rules = Rules(self)
         self.findings = Findings(self)
         self.usage = UsageLookup(self)
+        self.undo_files = UndoFiles(self)
+        self.entity_refs = EntityRefs(self)
+        self.health = HealthService(self)
         self.undo = UndoService(self)
         self.dead = DeadEntities(self)
         self.statistics_age = StatisticsAge(self)
@@ -1236,11 +1242,11 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
 
     async def async_undo_available(self) -> list[str]:
         """Undo files that still exist."""
-        return await self.undo.async_available()
+        return await self.undo_files.async_available()
 
     async def async_prune_undo(self) -> None:
         """Drop old undo files."""
-        await self.undo.async_prune()
+        await self.undo_files.async_prune()
 
     # ---- dead entities (dead.py) -----------------------------------------
 
@@ -1276,7 +1282,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
 
     async def async_watch_enable(self, watch_id: str) -> dead.EnableResult:
         """A neighbour failed: enable the watch's entities again."""
-        return await self.watch.async_enable(watch_id)
+        return await self.dead.async_enable_watched(watch_id)
 
     async def async_watch_dismiss(self, watch_id: str) -> bool:
         """The user says it is fine: end the watch."""
@@ -1758,7 +1764,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
 
     async def async_health(self, *, force: bool = False) -> health.Health:
         """Health checks for the database and the backups (cached)."""
-        return await self.safety.async_health(force=force)
+        return await self.health.async_health(force=force)
 
     def external_backups(self) -> list[external_backups.Tool]:
         """Tools that make backups past Home Assistant's schedule, newest first."""
@@ -1769,11 +1775,11 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
 
     async def async_hide_check(self, key: str, hidden: bool) -> health.Health:
         """Hide a backup warning, or show it again."""
-        return await self.safety.async_hide_check(key, hidden)
+        return await self.health.async_hide_check(key, hidden)
 
     def attest(self, key: str, done: bool) -> None:
         """Record (or clear) a user confirmation such as a restore test."""
-        return self.safety.attest(key, done)
+        return self.health.attest(key, done)
 
     def safe_targets(self) -> list[str]:
         """Targets of the one-click safe cleanup (backups only with rotation on)."""

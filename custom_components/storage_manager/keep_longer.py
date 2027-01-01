@@ -121,7 +121,7 @@ class KeepLonger:
             watch["pending"][entity_id] = time.time()
         watch["let"] = [e for e in watch["let"] if e not in waited]
         if waited:
-            self._c.renames.remember()
+            self._c.entity_refs.remember()
             self._c.store.schedule_save()
 
     def check(self) -> None:
@@ -155,7 +155,7 @@ class KeepLonger:
                 seen[entity_id] = [days, rule]
         watch["let"] = sorted(let)
         if before != (seen, pending, let):
-            self._c.renames.remember()
+            self._c.entity_refs.remember()
             self._c.store.schedule_save()
 
     def follow_rename(self, old: str, new: str) -> bool:

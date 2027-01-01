@@ -140,7 +140,7 @@ class StatisticsAge:
             # waits for a confirmed one, as after a shorter limit
             data.stats_limits_applied = None
         data.stats_waiting = [s for s in data.stats_waiting if s != statistic_id]
-        self._c.renames.remember()
+        self._c.entity_refs.remember()
         self._c.store.schedule_save()
         self._c.store.log("statistics_forever", 0, {"statistic_id": statistic_id, "on": on})
         return self.status()

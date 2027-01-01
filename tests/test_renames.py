@@ -278,7 +278,7 @@ async def test_one_rename_that_fails_does_not_stop_the_others(hass: HomeAssistan
     coordinator = entry.runtime_data
     other = reg.async_get_or_create("sensor", "test", "zz", suggested_object_id="zz").entity_id
     coordinator.store.data.stats_forever = [old, other]
-    coordinator.renames.remember()
+    coordinator.entity_refs.remember()
     refs = dict(coordinator.store.data.entity_refs)
     reg.async_update_entity(old, new_entity_id="sensor.first_new")
     reg.async_update_entity(other, new_entity_id="sensor.second_new")
@@ -291,7 +291,7 @@ async def test_one_rename_that_fails_does_not_stop_the_others(hass: HomeAssistan
     # the one that failed is tried again at the next start
     failed = follow.await_args_list[0].args[0]
     assert coordinator.store.data.entity_refs[failed] == refs[failed]
-    coordinator.renames.remember()  # as every day
+    coordinator.entity_refs.remember()  # as every day
     assert coordinator.store.data.entity_refs[failed] == refs[failed]
 
 
@@ -387,7 +387,7 @@ async def test_a_short_rule_stays_with_a_swapped_device(hass: HomeAssistant) -> 
     coordinator = entry.runtime_data
     await coordinator.async_apply_recorder_changes(retention=rules)
     reg.async_remove(back)
-    coordinator.renames.remember()
+    coordinator.entity_refs.remember()
     await hass.config_entries.async_unload(entry.entry_id)
     reg.async_get_or_create("sensor", "demo", "back", suggested_object_id="back")
     reg.async_remove(swap)
@@ -446,7 +446,7 @@ async def test_a_shorter_influxdb_time_goes_after_a_rename_unnoticed(hass: HomeA
     new = reg.async_get_or_create("sensor", "test", "yy", suggested_object_id="yy").entity_id
     data = coordinator.store.data
     data.influx.update(keep=365, keep_own={taken: 7, new: 7})
-    coordinator.renames.remember()
+    coordinator.entity_refs.remember()
     data.entity_refs[taken] = "the entity before"
     data.entity_refs[new] = "the device before it was swapped"
     entity = reg.async_get(taken)
@@ -475,7 +475,7 @@ async def test_what_waits_goes_along_while_not_loaded(hass: HomeAssistant) -> No
     data.keep_watch["seen"][old] = [400, "area:x"]
     since = data.keep_watch["pending"][old] = time.time() - 60
     data.influx["archive"]["held"] = [old]
-    entry.runtime_data.renames.remember()
+    entry.runtime_data.entity_refs.remember()
     entry.runtime_data.store.schedule_save()
     await hass.config_entries.async_unload(entry.entry_id)
     await _rename(hass, reg, old, "sensor.moved")

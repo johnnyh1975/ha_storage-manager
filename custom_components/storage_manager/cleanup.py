@@ -599,7 +599,7 @@ class CleanupService:
                 backup_needed=_needs_backup(
                     db_targets, purges_nightly=database.purges_nightly(self._c.hass)
                 ),
-                undo=self._c.undo.planned(
+                undo=self._c.undo_files.planned(
                     db_targets, purges_nightly=database.purges_nightly(self._c.hass)
                 ),
             )
@@ -751,7 +751,9 @@ class CleanupService:
         nightly = database.purges_nightly(self._c.hass)
         backup_needed = _needs_backup(run.db_targets, purges_nightly=nightly)
         # no room for a backup or an undo file in an emergency
-        planned = self._c.undo.planned(run.db_targets, purges_nightly=nightly) and not emergency
+        planned = (
+            self._c.undo_files.planned(run.db_targets, purges_nightly=nightly) and not emergency
+        )
         if (
             not planned
             and not emergency
@@ -773,8 +775,10 @@ class CleanupService:
             emergency=emergency,
         )
         if planned:
-            spec = self._c.undo.spec_for(run.db_targets, sel)
-            run.undo_info = await self._c.undo.async_protect(spec, estimate, skip_backup, run.chain)
+            spec = self._c.undo_files.spec_for(run.db_targets, sel)
+            run.undo_info = await self._c.undo_files.async_protect(
+                spec, estimate, skip_backup, run.chain
+            )
 
     async def _note_running(self, run: _Run) -> None:
         """Save what is about to go, with what a restart needs to keep Undo reachable."""
