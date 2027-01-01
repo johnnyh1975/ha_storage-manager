@@ -843,7 +843,7 @@ async def test_a_rescue_left_behind_keeps_older_hours_out(hass: HomeAssistant, c
     await async_wait_recording_done(hass)
     assert await coordinator.async_undo_preview(aged)
     assert (await coordinator.async_undo(rescued))["changed"] == 0
-    assert not coordinator.undo.entry(rescued)["details"]["written"]
+    assert not coordinator.undo_files.entry(rescued)["details"]["written"]
 
 
 async def test_what_stands_in_the_way_of_an_undo(hass: HomeAssistant) -> None:
@@ -872,7 +872,7 @@ async def test_what_stands_in_the_way_of_an_undo(hass: HomeAssistant) -> None:
         patch.object(undo, "existing", return_value=set(heads)),
         patch.object(undo, "head", lambda p: heads[p.name.removesuffix(undo.SUFFIX)]),
         patch.object(undo, "read_header", read),
-        patch.object(service, "entry", entries.get),
+        patch.object(coordinator.undo_files, "entry", entries.get),
     ):
         assert await service.async_later(second) == "undo_never:300"
         assert await service.async_later(first) is None
@@ -1377,7 +1377,7 @@ async def test_a_crash_and_another_run(hass: HomeAssistant, copy: Path) -> None:
     await _today(hass)
     preview = await coordinator.async_rescue_preview(DAMAGED)
     result = await coordinator.async_rescue(preview["id"])
-    entry = coordinator.undo.entry(result["undo"]["id"])
+    entry = coordinator.undo_files.entry(result["undo"]["id"])
     key = next(iter(entry["details"]["written"]))
     crashed = {"written": {}, "open": int(key), "undo": {"id": "other"}}
     header = undo.describe(undo.path_for(hass.config.config_dir, result["undo"]["id"]))

@@ -23,7 +23,6 @@ from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
 from .const import DOMAIN
-from .dead import EnableResult
 from .store import Watch
 
 if TYPE_CHECKING:
@@ -300,11 +299,3 @@ class PostDisableWatch:
         """A short list of names for a repair text."""
         shown = ", ".join(i["name"] for i in items[:NAMES_MAX])
         return shown + (f" (+{len(items) - NAMES_MAX})" if len(items) > NAMES_MAX else "")
-
-    async def async_enable(self, watch_id: str) -> EnableResult:
-        """Enable the watch's entities again (the hint was right)."""
-        watch = self.get(watch_id)
-        if watch is None:
-            return {"enabled": []}
-        # enabling them again ends the watch (forget)
-        return await self._c.async_enable_dead(list(watch["disabled"]))

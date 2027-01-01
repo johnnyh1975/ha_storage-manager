@@ -365,7 +365,7 @@ async def test_fallback_to_full_backup(hass: HomeAssistant) -> None:
     await hass.async_block_till_done(wait_background_tasks=True)
     await coordinator.async_run_analysis()
     with (
-        patch("custom_components.storage_manager.undo_service.UNDO_SPACE_MARGIN", 1 << 60),
+        patch("custom_components.storage_manager.undo_files.UNDO_SPACE_MARGIN", 1 << 60),
         patch.object(
             safety,
             "async_recent_backup",
@@ -433,23 +433,23 @@ async def test_targeted_backup_off_and_unsupported(hass: HomeAssistant) -> None:
     """Without the option, or for the global purge, the plan shows the full backup."""
     entry = await setup_entry(hass, {"backup_before_delete": True, "targeted_backup": False})
     coordinator = entry.runtime_data
-    assert not coordinator.undo.planned(["orphans"])
+    assert not coordinator.undo_files.planned(["orphans"])
     hass.config_entries.async_update_entry(
         entry, options={**entry.options, "targeted_backup": True}
     )
     await hass.async_block_till_done()
     coordinator = entry.runtime_data
-    assert coordinator.undo.planned(["orphans", "events"])
+    assert coordinator.undo_files.planned(["orphans", "events"])
     # outdated rows the nightly purge deletes anyway need no copy: the rest keeps Undo
-    assert coordinator.undo.planned(["orphans", "purge"])
-    assert not coordinator.undo.planned(["purge"])
+    assert coordinator.undo_files.planned(["orphans", "purge"])
+    assert not coordinator.undo_files.planned(["purge"])
     # with that purge off they need the full backup, and so does the selection
-    assert not coordinator.undo.planned(["orphans", "purge"], purges_nightly=False)
-    assert not coordinator.undo.planned([])
+    assert not coordinator.undo_files.planned(["orphans", "purge"], purges_nightly=False)
+    assert not coordinator.undo_files.planned([])
     # only orphaned statistics, even when other ids are passed in
     spec = await coordinator.undo.async_spec(["statistics"], None, ["demo:x"], None)
     assert spec.statistics == []
-    assert await coordinator.undo.async_protect(undo.Spec(), 0, False, {}) is None
+    assert await coordinator.undo_files.async_protect(undo.Spec(), 0, False, {}) is None
 
 
 async def test_retention_now_with_undo(hass: HomeAssistant) -> None:
@@ -502,8 +502,8 @@ async def test_an_undo_that_left_rows_in_its_file_keeps_the_file(hass: HomeAssis
     partial = {"added": {"states": 3}, "skipped": {}, "recreated": ["sensor.noisy"]}
     with patch.object(undo, "restore", return_value=partial):
         await coordinator.async_undo(undo_id)
-    assert coordinator.undo.entry(undo_id)["details"]["partly"] is True
-    assert undo_id not in coordinator.undo.undone_ids()
+    assert coordinator.undo_files.entry(undo_id)["details"]["partly"] is True
+    assert undo_id not in coordinator.undo_files.undone_ids()
 
 
 async def test_an_undo_that_fails_half_way_is_in_the_activity(hass: HomeAssistant) -> None:
@@ -669,8 +669,8 @@ async def test_undo_finds_an_entry_from_before_13(hass: HomeAssistant) -> None:
     old = {"action": "cleanup", "details": {"undo": {"id": "1-abc"}}}
     coordinator.store.data.history = [old, {"action": "cleanup", "details": {}}]
     coordinator.store.data.undo_meta = {}
-    assert coordinator.undo.entry("1-abc") is old
-    assert coordinator.undo.entry("2-def") is None
+    assert coordinator.undo_files.entry("1-abc") is old
+    assert coordinator.undo_files.entry("2-def") is None
 
 
 async def test_undo_export_space_on_a_server(hass: HomeAssistant) -> None:
@@ -683,14 +683,14 @@ async def test_undo_export_space_on_a_server(hass: HomeAssistant) -> None:
         patch.object(database, "on_server", return_value=False),
         pytest.raises(Exception, match="no_space"),
     ):
-        await coordinator.undo._async_export(spec, 1024)
+        await coordinator.undo_files._async_export(spec, 1024)
     with (
         patch.object(database, "on_server", return_value=True),
         patch.object(database, "async_read", AsyncMock(return_value=10**9)),
         pytest.raises(Exception, match="too_many"),
     ):
         # past the space check: the row count is the next step
-        await coordinator.undo._async_export(spec, 1024)
+        await coordinator.undo_files._async_export(spec, 1024)
 
 
 async def test_undo_files_leave_nulls_out_and_format_1_still_restores(hass: HomeAssistant) -> None:
@@ -978,7 +978,7 @@ async def test_an_undo_file_too_large_for_the_limit_falls_back_to_the_full_backu
         patch.object(safety, "async_recent_backup", AsyncMock(return_value={"name": "Full"})),
     ):
         chain: dict = {}
-        info = await coordinator.undo.async_protect(spec, 0, False, chain)
+        info = await coordinator.undo_files.async_protect(spec, 0, False, chain)
     assert info is None
     assert chain["backup"] == {"name": "Full"}
     assert not list(undo.undo_dir(hass.config.config_dir).glob(f"*{undo.SUFFIX}"))
@@ -1003,7 +1003,7 @@ async def test_a_new_undo_file_never_pushes_out_one_inside_its_days(hass: HomeAs
         patch.object(safety, "async_recent_backup", AsyncMock(return_value={"name": "Full"})),
     ):
         chain: dict = {}
-        info = await coordinator.undo.async_protect(spec, 0, False, chain)
+        info = await coordinator.undo_files.async_protect(spec, 0, False, chain)
     assert info is None
     assert chain["backup"] == {"name": "Full"}
     assert earlier.exists()
@@ -1029,14 +1029,14 @@ async def test_a_file_of_a_change_already_undone_makes_room(hass: HomeAssistant)
     os.utime(live, (time.time() - 3600, time.time() - 3600))
     spec = undo.Spec(states={"sensor.gone": None})
     with patch.object(undo, "MAX_TOTAL_BYTES", 10**6 + 1100):  # not all three
-        info = await coordinator.undo.async_protect(spec, 0, False, {})
+        info = await coordinator.undo_files.async_protect(spec, 0, False, {})
     assert info is not None and info["bytes"] > 10
     assert not earlier.exists()
     assert live.exists()
     # undone only in part (a statistic created anew kept its old rows out):
     # its file keeps its days
     coordinator.store.data.undo_meta["1000-aa"]["details"]["partly"] = True
-    assert "1000-aa" not in coordinator.undo.undone_ids()
+    assert "1000-aa" not in coordinator.undo_files.undone_ids()
 
 
 def test_prune_never_takes_the_file_just_written(tmp_path) -> None:
@@ -1186,7 +1186,7 @@ async def test_undo_refuses_while_the_recorder_stays_busy(hass: HomeAssistant) -
     ):
         await coordinator.async_undo(undo_id)
     assert coordinator.store.data.running is None
-    assert not coordinator.undo.entry(undo_id)["details"].get("undone")
+    assert not coordinator.undo_files.entry(undo_id)["details"].get("undone")
 
 
 async def test_a_reload_waits_for_the_whole_undo(hass: HomeAssistant) -> None:
@@ -1222,7 +1222,7 @@ async def test_a_reload_waits_for_the_whole_undo(hass: HomeAssistant) -> None:
             await unloading
         finally:
             go_on.set()
-    assert coordinator.undo.entry(undo_id)["details"]["undone"]
+    assert coordinator.undo_files.entry(undo_id)["details"]["undone"]
     assert coordinator.store.data.history[-1]["action"] == "undo"
     assert coordinator.store.data.running is None
     coordinator.reopen_changes()
@@ -1274,7 +1274,7 @@ async def test_a_failed_restore_clears_its_note_and_says_so(
     assert saved["running"] is None
     assert saved["history"][-1]["action"] == "undo"
     assert "disk gone" in saved["history"][-1]["details"]["failed"]
-    assert not coordinator.undo.entry(undo_id)["details"].get("undone")
+    assert not coordinator.undo_files.entry(undo_id)["details"].get("undone")
 
 
 async def test_a_failing_tail_leaves_an_entry_and_no_note(
@@ -1298,7 +1298,7 @@ async def test_a_failing_tail_leaves_an_entry_and_no_note(
     assert len(await _query(hass, Q_STATES, "sensor.noisy")) >= 3
     with patch.object(coordinator, "schedule_reanalysis"):
         await coordinator.async_undo(undo_id)
-    assert coordinator.undo.entry(undo_id)["details"]["undone"]
+    assert coordinator.undo_files.entry(undo_id)["details"]["undone"]
     assert coordinator.tier_of("sensor.noisy") != "drop"
 
 
@@ -1332,7 +1332,7 @@ async def test_an_undo_cut_by_a_stop_gets_its_settings_back_at_the_start(
     await started.async_run_retention(include_drop=True, include_daily=False)
     assert len(await _query(hass, Q_STATES, "sensor.noisy")) == rows
     # not marked undone: doing it again is safe and finishes it
-    assert not started.undo.entry(undo_id)["details"].get("undone")
+    assert not started.undo_files.entry(undo_id)["details"].get("undone")
 
 
 async def test_a_stop_late_in_the_tail_keeps_the_settings_back(hass: HomeAssistant) -> None:
@@ -1370,7 +1370,7 @@ async def test_a_failing_tail_still_puts_the_settings_back(hass: HomeAssistant) 
     entry, undo_id = await _dropped(hass)
     coordinator = entry.runtime_data
     # the change also switched off a statistic: its step comes first and fails
-    coordinator.undo.entry(undo_id)["details"].setdefault("deleted", {})["statistics_off"] = [
+    coordinator.undo_files.entry(undo_id)["details"].setdefault("deleted", {})["statistics_off"] = [
         "sensor.other"
     ]
     coordinator.store.data.stats_off.append("sensor.other")
@@ -1460,7 +1460,9 @@ async def test_failing_enable_dead_still_puts_the_settings_back(hass: HomeAssist
     """The tail's first step (enabling dead entities) fails: the tier is back all the same."""
     entry, undo_id = await _dropped(hass)
     coordinator = entry.runtime_data
-    coordinator.undo.entry(undo_id)["details"].setdefault("deleted", {})["dead"] = ["sensor.gone"]
+    coordinator.undo_files.entry(undo_id)["details"].setdefault("deleted", {})["dead"] = [
+        "sensor.gone"
+    ]
     coordinator.store.data.disabled_dead["sensor.gone"] = "2026-12-01T00:00:00+00:00"
     with (
         patch.object(coordinator, "async_enable_dead", AsyncMock(side_effect=OSError("full"))),
@@ -1605,7 +1607,7 @@ async def test_undo_switches_on_every_statistic_the_cleanup_switched_off(
     ):
         await coordinator.cleanup._clean_unused_statistics(sel, {}, deleted, [])
     coordinator.store.log("cleanup", 0, {"deleted": deleted, "undo": {"id": "1-zz"}})
-    back = coordinator.undo.settings_back(coordinator.undo.entry("1-zz"), 0)
+    back = coordinator.undo.settings_back(coordinator.undo_files.entry("1-zz"), 0)
     assert len(back["statistics_on"]) == 250
     with patch.object(coordinator, "async_sync_package", AsyncMock(return_value=True)):
         coordinator.undo._apply_settings(back)
@@ -1737,7 +1739,7 @@ async def test_a_failed_restore_writes_the_package_with_the_settings_back(
     )
     entry, undo_id = await _dropped(hass)
     coordinator = entry.runtime_data
-    coordinator.undo.entry(undo_id)["details"].setdefault("deleted", {})["statistics_off"] = [
+    coordinator.undo_files.entry(undo_id)["details"].setdefault("deleted", {})["statistics_off"] = [
         "sensor.other"
     ]
     coordinator.store.data.stats_off.append("sensor.other")
@@ -1783,7 +1785,9 @@ async def test_the_preview_counts_only_entities_undo_records_again(hass: HomeAss
         patch.object(undo_service_mod.undo, "path_for", return_value="unused"),
         patch.object(undo_service_mod.undo, "describe", return_value=described),
         patch.object(
-            coordinator.undo, "entry", side_effect=lambda _u: coordinator.store.data.history[-1]
+            coordinator.undo_files,
+            "entry",
+            side_effect=lambda _u: coordinator.store.data.history[-1],
         ),
     ):
         preview = await coordinator.async_undo_preview("u9")

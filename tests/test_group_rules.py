@@ -625,7 +625,7 @@ async def test_undo_keeps_an_own_tier_a_shorter_rule_would_replace(hass: HomeAss
     await coordinator.async_run_analysis()
     with (
         patch.object(
-            coordinator.undo,
+            coordinator.undo_files,
             "async_protect",
             AsyncMock(return_value={"id": "abc1", "rows": {"states": 3}}),
         ),
@@ -635,7 +635,7 @@ async def test_undo_keeps_an_own_tier_a_shorter_rule_would_replace(hass: HomeAss
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
         assert (await coordinator.async_group_rule("integration:plug", "1"))["blocked"] is None
     assert await _purged_keep(coordinator, x) == [7]
-    entry = coordinator.undo.entry("abc1")
+    entry = coordinator.undo_files.entry("abc1")
     _back, kept, again = await coordinator.undo.async_without_shortening(
         coordinator.undo.settings_back(entry, 0)
     )
@@ -658,7 +658,7 @@ async def test_undo_keeps_a_device_rule_a_shorter_integration_rule_would_replace
     key = f"device:{home['device']}"
     with (
         patch.object(
-            coordinator.undo,
+            coordinator.undo_files,
             "async_protect",
             AsyncMock(return_value={"id": "abc2", "rows": {"states": 3}}),
         ),
@@ -669,7 +669,7 @@ async def test_undo_keeps_a_device_rule_a_shorter_integration_rule_would_replace
         await coordinator.async_group_rule("integration:plug", "1")
     assert await _purged_keep(coordinator, home["power"]) == [3]
     _back, kept, again = await coordinator.undo.async_without_shortening(
-        coordinator.undo.settings_back(coordinator.undo.entry("abc2"), 0)
+        coordinator.undo.settings_back(coordinator.undo_files.entry("abc2"), 0)
     )
     assert kept == 1
     assert again >= 1, "the dialog says their restored history older than 3 days goes again"
@@ -687,7 +687,7 @@ async def test_undo_still_puts_back_what_lengthens(hass: HomeAssistant) -> None:
     await coordinator.async_run_analysis()
     with (
         patch.object(
-            coordinator.undo,
+            coordinator.undo_files,
             "async_protect",
             AsyncMock(return_value={"id": "abc3", "rows": {"states": 3}}),
         ),
@@ -701,7 +701,7 @@ async def test_undo_still_puts_back_what_lengthens(hass: HomeAssistant) -> None:
 async def _own_tier_change(coordinator, x: str, tier: str, uid: str) -> None:
     with (
         patch.object(
-            coordinator.undo,
+            coordinator.undo_files,
             "async_protect",
             AsyncMock(return_value={"id": uid, "rows": {"states": 3}}),
         ),
@@ -724,7 +724,7 @@ async def test_undo_judges_rules_as_set_while_usage_is_unreadable(hass: HomeAssi
         assert (await coordinator.async_group_rule("integration:plug", "drop"))["blocked"] is None
     with patch.object(coordinator.usage, "async_get", AsyncMock(side_effect=RuntimeError("x"))):
         _back, kept, _again = await coordinator.undo.async_without_shortening(
-            coordinator.undo.settings_back(coordinator.undo.entry("ab1"), 0)
+            coordinator.undo.settings_back(coordinator.undo_files.entry("ab1"), 0)
         )
         await _undo_settings_only(coordinator, "ab1")
     assert kept == 1
@@ -771,7 +771,7 @@ async def test_undo_counts_entities_whose_restored_history_goes_again(hass: Home
     await coordinator.async_run_analysis()
     with (
         patch.object(
-            coordinator.undo,
+            coordinator.undo_files,
             "async_protect",
             AsyncMock(return_value={"id": "ab3", "rows": {"states": 3}}),
         ),
@@ -781,7 +781,7 @@ async def test_undo_counts_entities_whose_restored_history_goes_again(hass: Home
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
         await coordinator.async_group_rule(f"device:{home['device']}", "drop")
     _back, _kept, again = await coordinator.undo.async_without_shortening(
-        coordinator.undo.settings_back(coordinator.undo.entry("ab3"), 0)
+        coordinator.undo.settings_back(coordinator.undo_files.entry("ab3"), 0)
     )
     assert again == 1
     # older change first: its tier changed since, the newer one stays in force
@@ -789,7 +789,7 @@ async def test_undo_counts_entities_whose_restored_history_goes_again(hass: Home
     await _own_tier_change(coordinator, y, "3", "ab4")
     await _own_tier_change(coordinator, y, "drop", "ab5")
     _back, _kept, again = await coordinator.undo.async_without_shortening(
-        coordinator.undo.settings_back(coordinator.undo.entry("ab4"), 0)
+        coordinator.undo.settings_back(coordinator.undo_files.entry("ab4"), 0)
     )
     assert again == 1
     # nothing shorter than the standard afterwards: nothing to say
@@ -797,7 +797,7 @@ async def test_undo_counts_entities_whose_restored_history_goes_again(hass: Home
     coordinator.store.data.group_rules.clear()
     await _own_tier_change(coordinator, z, "1", "ab6")
     _back, _kept, again = await coordinator.undo.async_without_shortening(
-        coordinator.undo.settings_back(coordinator.undo.entry("ab6"), 0)
+        coordinator.undo.settings_back(coordinator.undo_files.entry("ab6"), 0)
     )
     assert again == 0
 
@@ -814,7 +814,7 @@ async def test_undo_of_a_rule_counts_its_entities_whose_history_goes_again(
     await coordinator.async_run_analysis()
     with (
         patch.object(
-            coordinator.undo,
+            coordinator.undo_files,
             "async_protect",
             AsyncMock(return_value={"id": "abe2", "rows": {"states": 3}}),
         ),
@@ -824,7 +824,7 @@ async def test_undo_of_a_rule_counts_its_entities_whose_history_goes_again(
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
         await coordinator.async_group_rule(f"device:{home['device']}", "1")
     _back, kept, again = await coordinator.undo.async_without_shortening(
-        coordinator.undo.settings_back(coordinator.undo.entry("abe2"), 0)
+        coordinator.undo.settings_back(coordinator.undo_files.entry("abe2"), 0)
     )
     assert kept == 0
     assert again == 2
@@ -844,7 +844,7 @@ async def test_undo_counts_the_entities_of_a_rule_changed_again_since(
     await coordinator.async_run_analysis()
     with (
         patch.object(
-            coordinator.undo,
+            coordinator.undo_files,
             "async_protect",
             AsyncMock(return_value={"id": "abe3", "rows": {"states": 3}}),
         ),
@@ -853,7 +853,7 @@ async def test_undo_counts_the_entities_of_a_rule_changed_again_since(
         assert (await coordinator.async_group_rule("integration:plug", "3"))["blocked"] is None
     with patch.object(database_mod, "async_purge_entities", AsyncMock(return_value=0)):
         await coordinator.async_group_rule("integration:plug", "1")
-    back = coordinator.undo.settings_back(coordinator.undo.entry("abe3"), 0)
+    back = coordinator.undo.settings_back(coordinator.undo_files.entry("abe3"), 0)
     # changed since: not put back, but still the change's rule
     assert back["group_rules"] == {}
     assert back["rule_keys"] == ["integration:plug"]

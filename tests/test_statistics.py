@@ -501,7 +501,7 @@ async def test_statistics_age_follows_the_plan(hass: HomeAssistant) -> None:
             "async_safety",
             AsyncMock(return_value={"steps": [], "backup": None}),
         ),
-        patch.object(coordinator.undo, "async_protect", AsyncMock(return_value=None)),
+        patch.object(coordinator.undo_files, "async_protect", AsyncMock(return_value=None)),
     ):
         plan_id = (await coordinator.async_preview(["statistics_age"]))["plan_id"]
         await coordinator.async_clean(["statistics_age"], plan_id=plan_id)

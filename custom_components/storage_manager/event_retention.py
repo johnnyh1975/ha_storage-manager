@@ -184,7 +184,9 @@ class EventRetention:
                     spec = undo.Spec(
                         event_types=[event_type], events_max_id=max_id, events_before=before
                     )
-                    result["undo"] = await self._c.undo.async_protect(spec, estimate, False, chain)
+                    result["undo"] = await self._c.undo_files.async_protect(
+                        spec, estimate, False, chain
+                    )
                 result["backup"] = chain["backup"]
             except safety.SafetyError as err:
                 result["blocked"] = {"reason": err.reason, "detail": err.detail}

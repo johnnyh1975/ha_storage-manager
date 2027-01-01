@@ -630,7 +630,7 @@ class InfluxArchive:
         if fresh:
             action = "influx_archive_on" if on else "influx_archive_off"
             self._c.store.log(action, 0, {"count": len(fresh)})
-            self._c.renames.remember()
+            self._c.entity_refs.remember()
             self._c.store.schedule_save()
             self._c.async_update_listeners()
         self.start()

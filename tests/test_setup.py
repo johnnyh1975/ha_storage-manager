@@ -502,7 +502,9 @@ async def test_buttons_diagnostics_and_schedules(
     with (
         patch.object(coordinator.retention, "async_run_retention", AsyncMock(return_value=0)),
         patch.object(coordinator.unused, "async_sweep_statistics_off", stopped),
-        patch.object(coordinator.undo, "async_prune", AsyncMock(side_effect=RuntimeError("y"))),
+        patch.object(
+            coordinator.undo_files, "async_prune", AsyncMock(side_effect=RuntimeError("y"))
+        ),
         patch.object(coordinator, "async_nightly", AsyncMock(return_value={})),
     ):
         async_fire_time_changed(

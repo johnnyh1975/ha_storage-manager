@@ -753,7 +753,7 @@ class Influx:
             with_statistics = {s.statistic_id for s in await self._async_wanted(mode, set(chosen))}
             return {"entities": len(chosen), "statistics": len(with_statistics)}
         await self._async_take(choice)
-        self._c.renames.remember()
+        self._c.entity_refs.remember()
         self._c.store.schedule_save()
         self._c.store.log("influx_choice", 0, {"mode": mode})
         self._choice_changed()
