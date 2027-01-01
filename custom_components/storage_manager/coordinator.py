@@ -44,7 +44,6 @@ from . import (
     recorder_usage,
     repack,
     rescue,
-    rescue_sources,
     safety,
     settings_copy,
     statistic_move,
@@ -1142,33 +1141,9 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
         """Tell the panel to reload."""
         async_dispatcher_send(self.hass, SIGNAL_UPDATED)
 
-    # ---- retention per event type (event_retention.py) ------------------
-
     async def async_write_heatmap(self) -> write_heatmap.Heatmap:
         """New states per local hour over the last seven days (write_heatmap.py)."""
         return await write_heatmap.async_heatmap(self.hass)
-
-    # ---- statistics out of another database (rescue.py) ----------------
-
-    async def async_rescue_sources(self, *, backups: bool = False) -> rescue_sources.Sources:
-        """The files statistics can come back from, and the backups."""
-        return await self.rescue.async_sources(backups=backups)
-
-    async def async_rescue_stop(self) -> rescue.Waiting:
-        """End a reading the person no longer wants."""
-        return await self.rescue.async_stop_reading()
-
-    def rescue_status(self) -> rescue.Waiting:
-        """Which file is being read or was read."""
-        return self.rescue.status()
-
-    async def async_rescue_preview(self, name: str, key: str | None = None) -> rescue.Preview:
-        """Read a source and say what it would bring back."""
-        return await self.rescue.async_preview(name, key)
-
-    async def async_rescue(self, scan_id: str) -> rescue.Brought:
-        """Bring back the hours a preview showed."""
-        return await self.rescue.async_bring(scan_id)
 
     # ---- InfluxDB (influx.py) ------------------------------------------
 
@@ -1212,7 +1187,7 @@ class StorageCoordinator(DataUpdateCoordinator[Overview]):
             return await self.group_rules.async_preview(key, tier)
         return await self.group_rules.async_set(key, tier, expect=expect)
 
-    # ---- Safety (safety_service.py)
+    # ---- other tools that make backups (external_backups.py)
 
     def external_backups(self) -> list[external_backups.Tool]:
         """Tools that make backups past Home Assistant's schedule, newest first."""

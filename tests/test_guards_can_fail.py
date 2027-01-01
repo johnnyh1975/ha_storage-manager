@@ -303,20 +303,19 @@ def test_services_in_a_circle_are_refused(tmp_path: Path, b: str, circle: str | 
     (tmp_path / "a.py").write_text(_A)
     (tmp_path / "part.py").write_text(_PART)
     (tmp_path / "b.py").write_text(f"class B:\n    def go(self) -> None:\n        {b}\n")
-    found = guard.problems(tmp_path, {"async_orphans"})
+    found = [line for line in guard.problems(tmp_path) if "circle" in line]
     assert [circle in line for line in found] == ([True] if circle else [])
 
 
 def test_a_method_that_only_passes_on_is_refused(tmp_path: Path) -> None:
-    """Such a method is named, and so is an entry of the list that is no longer needed."""
+    """Such a method is named; one that only reads from the coordinator itself is not."""
     guard = _load("check_direction")
     (tmp_path / "coordinator.py").write_text(_COORDINATOR)
     (tmp_path / "a.py").write_text("class A:\n    pass\n")
     (tmp_path / "b.py").write_text("class B:\n    pass\n")
-    found = guard.problems(tmp_path, {"gone"})
-    assert len(found) == 2
+    found = guard.problems(tmp_path)
+    assert len(found) == 1
     assert "async_orphans only passes" in found[0]
-    assert "gone is not needed" in found[1]
 
 
 # ── check_silent_excepts ──────────────────────────────────────────────────

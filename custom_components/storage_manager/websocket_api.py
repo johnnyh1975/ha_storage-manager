@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable
 import logging
 from typing import Any, cast
 
@@ -58,6 +58,8 @@ from . import (
     network_search,
     panel_types,
     recorder_settings,
+    rescue,
+    rescue_sources,
     safety,
     settings_copy,
     small_backups,
@@ -157,9 +159,10 @@ THINNING_OPTIONS_SCHEMA = {
     vol.Optional(CONF_REQUIRE_OFFSITE): bool,
 }
 
+# a preview of a rescue
+_SCAN = vol.All(str, vol.Match(r"^[0-9a-f]{16}$"))
+
 type Msg = dict[str, Any]
-# what goes back: also one of the TypedDicts
-type Answer = Mapping[str, Any]
 type Command = Callable[[HomeAssistant, StorageCoordinator, Msg], Awaitable[Any]]
 
 
@@ -296,7 +299,7 @@ async def _overview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> pan
         "history": c.store.recent(50, undo_available),
         "undo_available": undo_available,
         "options": c.options,
-        "rescue": c.rescue_status(),
+        "rescue": c.rescue.status(),
         "gui_recorder": bool(hass.config_entries.async_entries("gui_recorder")),
         "gui_recorder_imported": "gui_recorder" in c.store.data.migrated_from,
         # switching over from other integrations (a notice or an import, once)
@@ -443,24 +446,36 @@ async def _meter_jump_hide(hass: HomeAssistant, c: StorageCoordinator, msg: Msg)
     return await c.health.async_health()
 
 
-async def _rescue_sources(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    return await c.async_rescue_sources(backups=msg["backups"])
+async def _rescue_sources(
+    hass: HomeAssistant, c: StorageCoordinator, msg: Msg
+) -> rescue_sources.Sources:
+    return await c.rescue.async_sources(backups=msg["backups"])
 
 
-async def _rescue_status(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    return c.rescue_status()
+async def _rescue_status(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> rescue.Waiting:
+    return c.rescue.status()
 
 
-async def _rescue_stop(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    return await c.async_rescue_stop()
+async def _rescue_stop(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> rescue.Waiting:
+    return await c.rescue.async_stop_reading()
 
 
-async def _rescue_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    return await c.async_rescue_preview(msg["name"], msg.get("key"))
+async def _rescue_preview(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> rescue.Preview:
+    return await c.rescue.async_preview(msg["name"], msg.get("key"))
 
 
-async def _rescue(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> Answer:
-    return await c.async_rescue(msg["scan"])
+async def _rescue_successors(
+    hass: HomeAssistant, c: StorageCoordinator, msg: Msg
+) -> panel_types.Successors:
+    return {"items": c.rescue.successors(msg["scan"], msg["statistic_id"])}
+
+
+async def _rescue_assign(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> rescue.Preview:
+    return await c.rescue.async_assign(msg["scan"], msg["successors"])
+
+
+async def _rescue(hass: HomeAssistant, c: StorageCoordinator, msg: Msg) -> rescue.Brought:
+    return await c.rescue.async_bring(msg["scan"])
 
 
 async def _influx_status(
@@ -1240,9 +1255,30 @@ def async_setup(hass: HomeAssistant) -> None:
     _register(
         hass,
         {
+            "type": f"{DOMAIN}/rescue_successors",
+            vol.Required("scan"): _SCAN,
+            vol.Required("statistic_id"): vol.All(str, vol.Length(max=255)),
+        },
+        _rescue_successors,
+    )
+    _register(
+        hass,
+        {
+            "type": f"{DOMAIN}/rescue_assign",
+            vol.Required("scan"): _SCAN,
+            # old entity -> the one that goes on for it; those left out have none
+            vol.Required("successors"): vol.All(
+                {vol.All(str, vol.Length(max=255)): cv.entity_id}, vol.Length(max=1000)
+            ),
+        },
+        _rescue_assign,
+    )
+    _register(
+        hass,
+        {
             "type": f"{DOMAIN}/rescue_statistics",
             # the preview the person said yes to
-            vol.Required("scan"): vol.All(str, vol.Match(r"^[0-9a-f]{16}$")),
+            vol.Required("scan"): _SCAN,
         },
         _rescue,
     )

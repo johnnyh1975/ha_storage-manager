@@ -71,11 +71,13 @@ export interface Commands {
   raw_rows: EntityListPage;
   refresh: PanelTypesOk;
   remove_exclusion_orphans: RecorderSettingsOrphansRemoved;
-  rescue_preview: any;
-  rescue_sources: any;
-  rescue_statistics: any;
-  rescue_status: any;
-  rescue_stop: any;
+  rescue_assign: RescuePreview;
+  rescue_preview: RescuePreview;
+  rescue_sources: RescueSourcesSources;
+  rescue_statistics: RescueBrought;
+  rescue_status: RescueWaiting;
+  rescue_stop: RescueWaiting;
+  rescue_successors: PanelTypesSuccessors;
   retention_whatif: PanelTypesWhatIfs;
   settings: RecorderSettingsSettingsApplied;
   settings_export: SettingsCopyExport;
@@ -1479,11 +1481,15 @@ export interface MeterJumpsPreview extends MeterJumpsJump {
   cost: MeterJumpsCost | null;
 }
 
+export interface NetworkSearchAnswer {
+  version: string;
+}
+
 export interface NetworkSearchFound extends NetworkSearchNear {
   name: string | null;
 }
 
-export interface NetworkSearchNear extends any {
+export interface NetworkSearchNear extends NetworkSearchAnswer {
   url: string;
 }
 
@@ -1665,6 +1671,10 @@ export interface PanelTypesStopping {
   stopping: boolean;
 }
 
+export interface PanelTypesSuccessors {
+  items: Array<RescueSuccessorsSuccessor>;
+}
+
 export interface PanelTypesWatchDismissed {
   dismissed: boolean;
 }
@@ -1767,11 +1777,116 @@ export interface RepackPlan {
   options: Record<string, RepackOption>;
 }
 
+export interface RescueBrings {
+  statistics: number;
+  hours: number;
+  meters: number;
+  energy: number;
+  first: number | null;
+  last: number | null;
+  items: Array<RescueShownItem>;
+  timeline: Array<RescueSegment>;
+  missing_days: number;
+  converted: number;
+  need: number;
+  free: number;
+}
+
+export interface RescueBrought {
+  blocked?: string;
+  detail?: string | null;
+  done?: boolean;
+  statistics?: number;
+  hours?: number;
+  changed?: number;
+  undo?: UndoSaved;
+}
+
+export interface RescueLeft {
+  count: number;
+  names: Array<string>;
+}
+
+export interface RescuePreview extends RescueSourcesSource, RescueBrings {
+  id: string;
+  left: Record<string, RescueLeft>;
+  olds: Array<RescueSuccessorsShown>;
+  lost: number;
+  open_end: boolean;
+  bad: number;
+  whole: boolean;
+}
+
+export interface RescueSegment {
+  kind: string;
+  start: number;
+  end: number;
+}
+
+export interface RescueShownItem {
+  statistic_id: string;
+  rows: number;
+  first: number;
+  last: number;
+  meter: boolean;
+  energy: boolean;
+  converted: boolean;
+}
+
 export interface RescueWaiting {
   reading: string | null;
   read: string | null;
   step: string;
   share: number | null;
+}
+
+export interface RescueSourcesSource {
+  kind: string;
+  name: string;
+  size: number;
+  at: number;
+  until: number | null;
+  short: number | null;
+  need: number;
+  place?: string;
+  locked?: boolean;
+}
+
+export interface RescueSourcesSources {
+  sources: Array<RescueSourcesSource>;
+  begins: number | null;
+  free: number;
+  influx_away: boolean;
+}
+
+export interface RescueSuccessorsShown {
+  statistic_id: string;
+  unit: string | null;
+  meter: boolean;
+  energy: boolean;
+  hours: number;
+  first: number;
+  last: number;
+  cost: string | null;
+  target: string | null;
+  brought: number;
+  until: number | null;
+  next: string | null;
+  next_start: number | null;
+  empty_days: number;
+  both_days: number;
+  aged: boolean;
+  then: number | null;
+  now: number | null;
+  unit_now: string | null;
+  far: boolean;
+  role: string | null;
+  role_now: string | null;
+}
+
+export interface RescueSuccessorsSuccessor {
+  entity_id: string;
+  name: string;
 }
 
 export interface RetentionApplied {

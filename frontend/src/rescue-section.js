@@ -2,7 +2,7 @@
 import { html, nothing } from "lit";
 import { bytes, number, dateOnly } from "./format.js";
 
-const LEFT = ["missing", "unit", "new", "old", "external"];
+const LEFT = ["missing", "bare", "unit", "new", "old", "external"];
 const DAY = 86400;
 // what the server calls our copy there
 const INFLUX = "influx:statistics";
@@ -82,7 +82,7 @@ export const RescueSection = (Base) =>
 
     /** What the server says with the next overview, already now. */
     _rescueIs(reading, read) {
-      if (this._overview) this._overview = { ...this._overview, rescue: { reading, read } };
+      if (this._overview) this._overview = { ...this._overview, rescue: /** @type {any} */ ({ reading, read }) };
     }
 
     _rescueRedraw() {
@@ -235,30 +235,29 @@ export const RescueSection = (Base) =>
       let full = false;
       let step = null;
       let again = null;
-      const some = () => !!shown?.hours;
       const dialog = {
         get title() {
           if (full) return t("rescue_full");
           if (failed) return t("rescue_title");
           if (!shown) return t("rescue_reading");
-          return t(some() ? "rescue_result" : host._rescueLeft(shown) ? "rescue_nothing_fits" : "rescue_nothing");
+          return host._rescueAsks(shown).title;
         },
         body: () => html`<div aria-live="polite">${failed
           ? html`<p class="warn-text">${failed}</p>`
           : shown ? this._rescueBody(shown) : this._rescueWaiting(name, step)}</div>`,
         cancel: undefined,
         get confirm() {
-          return full ? t("rescue_make_room") : shown && !some() ? t("rescue_other") : t("rescue_confirm");
+          return full ? t("rescue_make_room") : shown ? host._rescueAsks(shown).confirm : t("rescue_confirm");
         },
         // nothing to say yes to: one button that closes
         get info() {
-          return !full && (!shown || (some() && shown.free < shown.need));
+          return !full && (!shown || host._rescueAsks(shown).info);
         },
         close: t("window_close"),
         get also() {
           return shown || failed ? undefined : { label: t("rescue_stop"), action: () => host._stopRescue() };
         },
-        action: () => (full ? this._goTo("files") : some() ? this._runRescue(shown) : this._pickRescue()),
+        action: () => (full ? this._goTo("files") : shown ? this._rescueAsks(shown).action() : this._pickRescue()),
       };
       this._dialog = dialog;
       // only the newest one tells the end when several waited for it
@@ -295,7 +294,7 @@ export const RescueSection = (Base) =>
       }
       if (this._dialog === dialog) {
         const box = this.renderRoot.querySelector("sm-dialog");
-        if (shown && !some()) dialog.cancel = t("window_close");
+        if (shown && !shown.hours) dialog.cancel = t("window_close");
         box?.requestUpdate();
         await box?.updateComplete;
         // the button that had the focus is gone with the answer
@@ -304,6 +303,19 @@ export const RescueSection = (Base) =>
       }
       // closed meanwhile: the answer is not forced on anyone, a message and the button say it is there
       this._showToast(failed || t("rescue_ready", { button: t("rescue_show") }));
+    }
+
+    /** The result: its title, and what there is to say yes to. */
+    _rescueAsks(p) {
+      const t = this.t;
+      const close = t("window_close");
+      if (p.hours) {
+        return { title: t("rescue_result"), info: p.free < p.need, close, confirm: t("rescue_confirm"), action: () => this._runRescue(p) };
+      }
+      if (p.olds?.length) {
+        return { title: t("rescue_not_by_itself"), cancel: close, confirm: t("stat_move"), action: () => this._askOlds(p) };
+      }
+      return { title: t(this._rescueLeft(p) ? "rescue_nothing_fits" : "rescue_nothing"), cancel: close, confirm: t("rescue_other"), action: () => this._pickRescue() };
     }
 
     async _stopRescue() {
@@ -363,12 +375,12 @@ export const RescueSection = (Base) =>
     _rescueBody(p) {
       const t = this.t;
       const n = (v) => number(v, this.lang);
-      const name = (id) => this.hass?.states?.[id]?.attributes?.friendly_name || id;
       const fold = (icon, label, count, body) => html`<details class="rescue-fold"><summary><ha-icon icon=${icon}></ha-icon><span>${label}</span><b class="num">${n(count)}</b></summary>${body}</details>`;
-      const list = (items) => html`<ul class="rescue-list small">${items.map((i) => html`<li>${name(i.statistic_id)}
+      const list = (items) => html`<ul class="rescue-list small">${items.map((i) => html`<li>${this._entityName(i.statistic_id)}
         <span class="muted">${dateOnly(i.first, this.lang)} – ${dateOnly(i.last, this.lang)}</span></li>`)}</ul>`;
       const some = (key) => p.items.filter((i) => i[key]);
       const left = this._rescueLeft(p);
+      const swapped = this._oldBack(p).length;
       return html`${p.hours
           ? html`${this._rescueTimeline(p)}
             ${p.missing_days ? line("mdi:alert", t("rescue_empty", { n: n(p.missing_days) }), "warn-text") : nothing}
@@ -376,8 +388,10 @@ export const RescueSection = (Base) =>
             ${p.energy ? fold("mdi:lightning-bolt", t("rescue_energy"), p.energy, list(some("energy"))) : nothing}
             ${p.converted ? fold("mdi:scale-balance", t("rescue_converted"), p.converted, list(some("converted"))) : nothing}
             ${p.meters ? fold("mdi:counter", t("rescue_meters"), p.meters, html`<p class="muted small">${t("rescue_meters_why")}</p>${list(some("meter"))}`) : nothing}
+            ${swapped ? fold("mdi:swap-horizontal", t("rescue_from_olds"), swapped, this._rescueOldList(p)) : nothing}
             ${fold("mdi:format-list-bulleted", t("rescue_names"), p.statistics, list(p.items))}`
-          : left ? nothing : line("mdi:check-circle-outline", t("rescue_none"), "ok")}
+          : p.olds?.length ? line("mdi:information-outline", t("rescue_only_olds")) : left ? nothing : line("mdi:check-circle-outline", t("rescue_none"), "ok")}
+        ${this._rescueOldAsk(p)}
         ${left
           ? fold("mdi:close-circle-outline", t("rescue_left"), left, LEFT.filter((k) => p.left[k]).map((k) => html`<p class="small">${t(`rescue_left_${k}`, { count: n(p.left[k].count) })}
               <span class="muted" style="overflow-wrap:anywhere">${p.left[k].names.join(", ")}</span></p>`))
@@ -388,7 +402,7 @@ export const RescueSection = (Base) =>
               ${p.open_end ? t("rescue_open_end") : nothing}</p>`
           : nothing}
         ${p.hours
-          ? html`${line("mdi:shield-check-outline", t("rescue_keeps"), "ok")}${line("mdi:undo", t("rescue_undo_days"))}
+          ? html`${line("mdi:shield-check-outline", t("rescue_keeps"), "ok")}${line("mdi:undo", t(swapped ? "rescue_undo_all" : "rescue_undo_days"))}
               <p class="muted small">${t("rescue_only_hours")}</p>`
           : nothing}
         ${p.hours && p.free < p.need ? html`<p class="warn-text">${t("blocked_no_space", { need: bytes(p.need, this.lang) })}</p>` : nothing}
@@ -431,6 +445,10 @@ export const RescueSection = (Base) =>
           ${res.done && shown.missing_days
             ? html`${line("mdi:alert", t("rescue_still", { n: n(shown.missing_days) }), "warn-text")}
                 ${others ? html`<p><button class="btn rescue-fill" @click=${() => this._pickRescue()}>${t("rescue_fill")}</button></p>` : nothing}`
+            : nothing}
+          ${this._oldBack(shown).length
+            ? html`<details class="rescue-fold"><summary><ha-icon icon="mdi:swap-horizontal"></ha-icon><span>${t("rescue_from_olds")}</span>
+                <b class="num">${n(this._oldBack(shown).length)}</b></summary>${this._rescueOldList(shown, false)}</details>`
             : nothing}
           ${res.undo?.id
             ? html`<div class="rescue-back">${line("mdi:undo", t("rescue_undo_days"))}

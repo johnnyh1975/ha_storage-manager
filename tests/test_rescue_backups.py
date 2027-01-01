@@ -149,10 +149,10 @@ async def test_from_a_backup(
         ("backup:later", None, False),
     ]
     assert sources[0]["place"] == "backup.local"
-    preview = await coordinator.async_rescue_preview("backup:before")
+    preview = await coordinator.rescue.async_preview("backup:before")
     assert preview["hours"] == 200
     assert preview["missing_days"] == 9
-    result = await coordinator.async_rescue(preview["id"])
+    result = await coordinator.rescue.async_bring(preview["id"])
     assert len(await _hours(hass, METER)) == len(await _hours(hass, TEMP)) == 105
     assert (await coordinator.undo.async_undo(result["undo"]["id"]))["removed"] == 200
     assert path.read_bytes() == was
@@ -167,18 +167,18 @@ async def test_an_encrypted_backup(hass: HomeAssistant, folder: Path, aside: Pat
     coordinator = await _start(hass)
     config = hass.data[DATA_MANAGER].config.data.create_backup
     name = "backup:locked"
-    found = (await coordinator.async_rescue_sources(backups=True))["sources"]
+    found = (await coordinator.rescue.async_sources(backups=True))["sources"]
     assert [s["locked"] for s in found] == [True]
     with pytest.raises(HomeAssistantError, match="rescue_key_needed"):
-        await coordinator.async_rescue_preview(name)
+        await coordinator.rescue.async_preview(name)
     with pytest.raises(HomeAssistantError, match="rescue_key_wrong"):
-        await coordinator.async_rescue_preview(name, "nope")
+        await coordinator.rescue.async_preview(name, "nope")
     _nothing_left(hass)
-    assert (await coordinator.async_rescue_preview(name, KEY))["hours"] == 200
+    assert (await coordinator.rescue.async_preview(name, KEY))["hours"] == 200
     assert KEY not in str(coordinator.rescue._scan)
     await coordinator.rescue.async_forget()
     with patch.object(config, "password", KEY):
-        assert (await coordinator.async_rescue_preview(name))["hours"] == 200
+        assert (await coordinator.rescue.async_preview(name))["hours"] == 200
 
 
 class _Away(BackupAgent):
@@ -236,18 +236,18 @@ async def test_a_backup_elsewhere(hass: HomeAssistant, folder: Path, aside: Path
     for send, reason in ((half, "backup_damaged"), (fails, "backup_unreachable")):
         agent._send = send
         with pytest.raises(HomeAssistantError, match=f"rescue_{reason}"):
-            await coordinator.async_rescue_preview(name)
+            await coordinator.rescue.async_preview(name)
         _nothing_left(hass)
     agent._send = hangs
-    reading = hass.async_create_task(coordinator.async_rescue_preview(name))
+    reading = hass.async_create_task(coordinator.rescue.async_preview(name))
     await waiting.wait()
-    assert coordinator.rescue_status()["step"] == "fetch"
-    await asyncio.wait_for(coordinator.async_rescue_stop(), 20)
+    assert coordinator.rescue.status()["step"] == "fetch"
+    await asyncio.wait_for(coordinator.rescue.async_stop_reading(), 20)
     with pytest.raises(HomeAssistantError, match="rescue_stopped"):
         await reading
     _nothing_left(hass)
     agent._send = whole
-    assert (await coordinator.async_rescue_preview(name))["hours"] == 200
+    assert (await coordinator.rescue.async_preview(name))["hours"] == 200
 
 
 async def test_what_a_backup_may_lack(hass: HomeAssistant, folder: Path, aside: Path) -> None:
@@ -257,15 +257,15 @@ async def test_what_a_backup_may_lack(hass: HomeAssistant, folder: Path, aside: 
     _backup(folder, "full", aside / "old.db")
     coordinator = await _start(hass)
     with pytest.raises(HomeAssistantError, match="rescue_no_database"):
-        await coordinator.async_rescue_preview("backup:empty")
+        await coordinator.rescue.async_preview("backup:empty")
     usage = shutil.disk_usage(folder)._replace(free=1000)
     with (
         patch.object(rescue_backups.shutil, "disk_usage", return_value=usage),
         pytest.raises(HomeAssistantError, match="rescue_no_space"),
     ):
-        await coordinator.async_rescue_preview("backup:full")
+        await coordinator.rescue.async_preview("backup:full")
     _nothing_left(hass)
-    source = (await coordinator.async_rescue_sources(backups=True))["sources"][0]
+    source = (await coordinator.rescue.async_sources(backups=True))["sources"][0]
     empty.unlink()
     (folder / "full.tar").unlink()
     for place in ("backup.local", "test.gone"):
@@ -276,7 +276,7 @@ async def test_what_a_backup_may_lack(hass: HomeAssistant, folder: Path, aside: 
             await fetch.async_run(aside / "x.db", None, 0)
         assert err.value.reason == "gone"
     with pytest.raises(HomeAssistantError, match="rescue_gone"):
-        await coordinator.async_rescue_preview("backup:full")
+        await coordinator.rescue.async_preview("backup:full")
 
 
 async def test_without_the_backup_integration(hass: HomeAssistant) -> None:

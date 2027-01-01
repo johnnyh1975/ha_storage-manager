@@ -25,7 +25,6 @@ PLAIN = {
     "None": "null",
     "Any": "any",
     "object": "unknown",
-    "Answer": "any",
 }
 LISTS = {"list", "Sequence", "Collection", "Iterable", "set", "frozenset"}
 MAPS = {"dict", "Mapping"}

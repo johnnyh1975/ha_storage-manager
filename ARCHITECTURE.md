@@ -108,7 +108,7 @@ Only the modules in these tables delete. **A new place that deletes is a change 
 | History of archived entities past their time | `influx_archive.py`, with `influx_check.py` | Panel (through `purge.py`); then every night, only what InfluxDB has confirmed value by value | when applied |
 | Hours compiled after a statistic was switched off | `unused_statistics.py` | Start and every day | no |
 | The old name of a statistic moved to its successor | `statistic_move.py` | Panel | yes |
-| Hours a rescue or a move had added | `rescue.py`, `statistic_move.py` | Undo | |
+| Hours a rescue or a move had added, also those of an old entity | `rescue.py` (joined by `rescue_successors.py`), `statistic_move.py` | Undo | |
 
 `meter_jumps.py` deletes nothing, but it changes totals: after a look and a yes in the panel, with Undo.
 

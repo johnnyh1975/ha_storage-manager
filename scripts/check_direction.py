@@ -5,7 +5,7 @@ Python's imports do not show who needs whom. This reads it from those calls and 
 
 - a circle: service A needs B, and B needs A again, directly or over others;
 - a method of the coordinator that only passes a call on to a service. Callers ask the
-  service itself. PASSED_ON are the ones from before this check; the list may only shrink.
+  service itself.
 """
 
 from __future__ import annotations
@@ -18,14 +18,6 @@ ROOT = Path(__file__).resolve().parent.parent
 COMPONENT = ROOT / "custom_components" / "storage_manager"
 # names a coordinator goes by in the modules
 COORDINATOR = {"self._c", "self._coordinator", "coordinator", "c"}
-
-PASSED_ON = {
-    "async_rescue",
-    "async_rescue_preview",
-    "async_rescue_sources",
-    "async_rescue_stop",
-    "rescue_status",
-}
 
 
 def _classes(trees: dict[str, ast.Module]) -> dict[str, tuple[str, ast.ClassDef]]:
@@ -145,7 +137,7 @@ def passed_on(tree: ast.Module, known: dict[str, str]) -> set[str]:
     return found
 
 
-def problems(component: Path, allowed: set[str]) -> list[str]:
+def problems(component: Path) -> list[str]:
     """What is wrong, one line each."""
     trees = {
         path.relative_to(component).as_posix(): ast.parse(path.read_text(encoding="utf-8"))
@@ -158,21 +150,16 @@ def problems(component: Path, allowed: set[str]) -> list[str]:
             f"Services need each other in a circle: {' -> '.join(way)}. "
             "Move what both need into a module of its own, or let the caller do the second step."
         )
-    passing = passed_on(trees["coordinator.py"], known)
     found += [
         f"coordinator.py: {name} only passes a call on; call the service itself."
-        for name in sorted(passing - allowed)
-    ]
-    found += [
-        f"check_direction.py: {name} is not needed in PASSED_ON any more."
-        for name in sorted(allowed - passing)
+        for name in sorted(passed_on(trees["coordinator.py"], known))
     ]
     return found
 
 
 def main() -> int:
     """Check the integration; 1 when something is wrong."""
-    found = problems(COMPONENT, PASSED_ON)
+    found = problems(COMPONENT)
     for line in found:
         print(f"ERROR: {line}")
     if not found:

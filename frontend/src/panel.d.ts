@@ -27,8 +27,7 @@ export class PanelBase extends LitElement {
   /** Ask the backend. */
   _ws<K extends keyof Commands>(type: K, data?: object): Promise<Commands[K]>;
 
-  /** `rescue` changes while old statistics are read; its commands have no types yet */
-  _overview: Maybe<Omit<Commands["overview"], "rescue"> & { rescue: any }>;
+  _overview: Maybe<Commands["overview"]>;
   _entities: Maybe<Commands["entities"]>;
   _backups: Maybe<Commands["backups"]>;
   _health: Maybe<Commands["health"]>;

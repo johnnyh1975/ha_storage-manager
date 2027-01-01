@@ -22,6 +22,7 @@ import { InfluxSection } from "./influx-section.js";
 import { DeletePreview } from "./delete-preview.js";
 import { SettingsCopy } from "./settings-copy.js";
 import { RescueSection } from "./rescue-section.js";
+import { RescueSuccessors } from "./rescue-successors.js";
 import { SmallBackups } from "./small-backups.js";
 import { styles } from "./styles.js";
 import "./components/sm-dialog.js";
@@ -100,7 +101,7 @@ const OWN_STEP = "storageManagerOpen";
 // each section adds its part; what they share is described in panel.d.ts
 const Base = /** @type {typeof import("./panel.js").PanelBase} */ (/** @type {unknown} */ (LitElement));
 
-class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(InfluxKeep(InfluxSection(InfluxList(InfluxRefused(RescueSection(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(KeepList(RulesSection(CleanupSection(ActivitySection(OverviewSection(MeterJumps(DbHealth(HealthSection(DatabaseSection(DeletePreview(Base))))))))))))))))))))))) {
+class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(InfluxKeep(InfluxSection(InfluxList(InfluxRefused(RescueSection(RescueSuccessors(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(KeepList(RulesSection(CleanupSection(ActivitySection(OverviewSection(MeterJumps(DbHealth(HealthSection(DatabaseSection(DeletePreview(Base)))))))))))))))))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },

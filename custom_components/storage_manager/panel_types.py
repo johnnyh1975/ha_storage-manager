@@ -15,6 +15,7 @@ from .cleanup import Shown
 from .outlook import InAYear
 from .overview_types import Backups, Overview
 from .rescue import Waiting
+from .rescue_successors import Successor
 from .retention import Applied, DraftPreview
 from .store import LogEntry
 
@@ -118,3 +119,9 @@ class BackupsShown(TypedDict):
 
     plan: list[Planned]
     summary: Backups
+
+
+class Successors(TypedDict):
+    """Entities of today an old statistic can go on in."""
+
+    items: list[Successor]
