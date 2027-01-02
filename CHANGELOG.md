@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+## 2.3.0b2 – 2027-01-02 (public beta)
+The second beta of 2.3: a shorter Database page with a page of its own for InfluxDB and Grafana, and the corrections for Home Assistant 2027.1. Coming from 2.2, see [From 2.2 to 2.3](docs/upgrading.md#from-22-to-23).
 
 ### Changed
 - **The Database page is shorter and in order**, on a phone about half as long as before with InfluxDB connected. What needs a look stands on top, a line for each. Then come the size with its map, the entities, and the size over time beside the hours in which most is written. Everything else is a line at the end that opens with a click. The row of links on top is gone.
