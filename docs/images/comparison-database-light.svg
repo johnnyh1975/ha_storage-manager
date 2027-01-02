@@ -136,7 +136,7 @@
 <text x="16" y="669.0" fill="#1f2328">Days from the longest graph</text>
 <circle cx="252.7" cy="664.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M252.7 657.0a7 7 0 0 0 0 14z" fill="#0969da"/>
 <path d="M339.6 664.0h8" stroke="#59636e" stroke-width="2"/>
-<path d="M385.0 664.0h8" stroke="#59636e" stroke-width="2"/>
+<circle cx="389.0" cy="664.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M389.0 657.0a7 7 0 0 0 0 14z" fill="#0969da"/>
 <path d="M430.4 664.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M475.9 664.0h8" stroke="#59636e" stroke-width="2"/>
 <circle cx="525.3" cy="664.0" r="8" fill="#0969da"/>
@@ -253,7 +253,7 @@
 <circle cx="252.7" cy="1066.0" r="8" fill="#0969da"/>
 <path d="M294.1 1066.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M339.6 1066.0h8" stroke="#59636e" stroke-width="2"/>
-<circle cx="389.0" cy="1066.0" r="7" fill="none" stroke="#0969da" stroke-width="2"/><path d="M389.0 1059.0a7 7 0 0 0 0 14z" fill="#0969da"/>
+<circle cx="389.0" cy="1066.0" r="8" fill="#0969da"/>
 <path d="M430.4 1066.0h8" stroke="#59636e" stroke-width="2"/>
 <path d="M475.9 1066.0h8" stroke="#59636e" stroke-width="2"/>
 <circle cx="525.3" cy="1066.0" r="8" fill="#0969da"/>
