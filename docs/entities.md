@@ -27,7 +27,7 @@ What Storage Manager adds to Home Assistant besides its [panel](panel.md). For a
   | `small_backups` | The small backups failed three times in a row. |
   | `influxdb` | InfluxDB has not answered for an hour, or the copy of the long-term statistics has not worked for a day. |
   | `influxdb_archive` | Archived history could not be confirmed in InfluxDB for a day, or Home Assistant deletes a value soon that InfluxDB does not have. |
-  | `influxdb_refused` | InfluxDB does not take the values of at least one entity. The Database page names it. |
+  | `influxdb_refused` | InfluxDB does not take the values of at least one entity. **Database > Long-term data** names it. |
 
 A sensor changing never starts a deletion: the sensors are there to notify you. For a message on your phone without an automation of your own, choose it under **Send notifications to** in the options.
 

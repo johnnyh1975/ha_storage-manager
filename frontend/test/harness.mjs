@@ -1003,6 +1003,14 @@ panel.narrow = innerWidth < 870;
 panel.route = { path: "" };
 panel.panel = { config: {} };
 document.body.appendChild(panel);
+// the page "Long-term data" with every line of it open, also as it is called while something is wrong
+window.__longterm = async () => {
+  const host = document.querySelector("storage-manager-panel");
+  await host._openLongterm();
+  for (const key of ["influx-list", "influx-copy", "influx-copy:error", "influx-setup", "influx-setup:look", "influx-archive", "influx-archive:look", "grafana", "grafana:look"])
+    host._setFold(key, true, false);
+  await host.updateComplete;
+};
 window.__ready = true;
 </script></body></html>`;
 

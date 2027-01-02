@@ -337,7 +337,7 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
             is_fixable=False,
             severity=ir.IssueSeverity.WARNING,
             translation_key=ISSUE_INFLUX,
-            translation_placeholders={"panel": f"/{PANEL_URL_PATH}#database"},
+            translation_placeholders={"panel": f"/{PANEL_URL_PATH}#longterm"},
         )
     else:
         ir.async_delete_issue(hass, DOMAIN, ISSUE_INFLUX)
@@ -353,7 +353,7 @@ def async_update_issues(hass: HomeAssistant, coordinator: StorageCoordinator) ->
             severity=ir.IssueSeverity.WARNING,
             translation_key=ISSUE_ARCHIVE if deadline else f"{ISSUE_ARCHIVE}_held",
             translation_placeholders={
-                "panel": f"/{PANEL_URL_PATH}#database",
+                "panel": f"/{PANEL_URL_PATH}#longterm",
                 "date": dt_util.as_local(dt_util.utc_from_timestamp(deadline)).date().isoformat()
                 if deadline
                 else "",

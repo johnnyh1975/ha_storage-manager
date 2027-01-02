@@ -246,6 +246,7 @@ async def test_influxdb_is_away(hass: HomeAssistant, server: FakeInflux, c) -> N
     await c.async_refresh()
     issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_ARCHIVE)
     assert issue.translation_key == ISSUE_ARCHIVE
+    assert issue.translation_placeholders["panel"].endswith("#longterm")
     sensor = hass.states.get("binary_sensor.storage_manager_problem")
     assert sensor.state == "on" and "influxdb_archive" in sensor.attributes["problems"]
     with pytest.raises(InfluxError, match="unreachable"):

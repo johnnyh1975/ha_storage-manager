@@ -296,13 +296,12 @@ export const InfluxList = (Base) =>
     _renderInfluxList(s) {
       const t = this.t;
       const list = this._influxList;
-      const title = html`<b class="cap">${t("influx_choose_title")}</b>`;
-      if (!list && this._influxListFailed) return html`<div class="influx-block influx-what">${title}${this._influxUnread(() => this._loadInfluxList())}</div>`;
+      if (!list && this._influxListFailed) return html`<div class="influx-block influx-what">${this._influxUnread(() => this._loadInfluxList())}</div>`;
       if (!list || list.state === "not_connected") return nothing;
       const note = (text) => html`<p class="influx-made"><ha-icon icon="mdi:alert-outline"></ha-icon><span>${text}</span></p>`;
-      if (list.state === "unreadable" || list.state === "refused") return html`<div class="influx-block influx-what">${title}${note(t(`influx_${list.state}`))}</div>`;
+      if (list.state === "unreadable" || list.state === "refused") return html`<div class="influx-block influx-what">${note(t(`influx_${list.state}`))}</div>`;
       const count = (n) => number(n, this.lang);
-      return html`${this._refusedNotice()}<div class="influx-block influx-what">${title}
+      return html`<div class="influx-block influx-what">
           <p class="muted small">${t("influx_list_text")}${list.own_filter ? ` ${t("influx_list_yaml")}` : ""}</p>
           ${list.state === "ready" ? nothing : note(t("err_influx_lines"))}
           <div role="status">${list.error ? note(`${t("influx_taken_back")} ${this._influxError(list.error)}`) : nothing}</div>

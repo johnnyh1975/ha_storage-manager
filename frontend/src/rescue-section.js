@@ -31,7 +31,7 @@ export const RescueSection = (Base) =>
       return sources.find((s) => s.kind === "corrupt" && (begins == null || begins > s.at - DAY));
     }
 
-    _renderRescue() {
+    _renderRescue(level = 3) {
       const t = this.t;
       const s = this._sources;
       if (!s) return nothing;
@@ -42,9 +42,14 @@ export const RescueSection = (Base) =>
         "rescue",
         {
           title: t("rescue_title"),
-          meta: since ? html`<span class="muted small">${t("rescue_since", { date: since })}</span>` : nothing,
+          icon: "mdi:database-arrow-left-outline",
+          sub: reading ? t("rescue_reading_short") : read ? t("rescue_read_done", { what: this._sourceName(read) })
+            : lost ? t("rescue_damaged_found", { date: dateOnly(lost.at, this.lang) }) : since ? t("rescue_since", { date: since }) : "",
+          warn: !!lost && !reading && !read,
+          level,
           fold: true,
-          open: !!(lost || reading || read),
+          // a result waits for an answer
+          open: !!(reading || read),
           // folded while it waits for a yes, it opens again when there is something new
           state: read ? "read" : lost?.name || "",
         },

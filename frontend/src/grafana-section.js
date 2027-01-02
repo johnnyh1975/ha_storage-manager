@@ -34,8 +34,8 @@ export const GrafanaSection = (Base) =>
     _grafanaSet(status) {
       const both = this._grafanaWithInflux;
       this._grafana = status;
-      // begun on InfluxDB's part of the page and ended on this one: the person comes along
-      if (both && !this._grafanaWithInflux && this._tab === "database" && !this._dialog && !this._detail) {
+      // begun in InfluxDB's place and ended in this one: the person comes along
+      if (both && !this._grafanaWithInflux && this._page === "longterm" && !this._dialog && !this._detail) {
         const at = this.renderRoot.activeElement;
         if (!at || this.renderRoot.getElementById("sec-influx")?.contains(at)) this._goTo("grafana");
       }
@@ -61,13 +61,17 @@ export const GrafanaSection = (Base) =>
       const g = this._grafana;
       // it draws from InfluxDB: before that is connected, both are offered there
       if (!g?.influx || this._grafanaWithInflux) return nothing;
+      const bad = this._grafanaBad;
       return this._section(
         "grafana",
         {
           title: t("graf_title"),
-          badge: this._grafanaBad ? html`<span class="tag warn">${t("influx_problem")}</span>` : nothing,
+          icon: "mdi:chart-line",
+          sub: bad ? t("influx_problem") : g.job ? t("setup_at_work", { name: "Grafana" }) : g.ready ? t("graf_on") : t("arch_off_state"),
+          warn: bad,
           fold: true,
-          open: !!(g.ready || g.job),
+          open: !!(bad || g.job),
+          state: bad ? "look" : "",
         },
         () => (g.job ? this._setupRun("grafana", g.job, g.running) : g.ready && !["gone", "off"].includes(g.ready.error) ? this._grafanaOn(g.ready) : this._grafanaOff(g))
       );
@@ -89,6 +93,14 @@ export const GrafanaSection = (Base) =>
 
     // --------------------------------------------------------------- ready
 
+    /** Our chart of the app, right on the page. */
+    _grafanaChart(r) {
+      const page = this._grafanaPage;
+      return page
+        ? html`<iframe class="graf-chart" title=${this.t("graf_w_long")} src=${this._grafanaUrl(`${page}/d-solo`, r.entity, `&panelId=${CHART}`)}></iframe>`
+        : nothing;
+    }
+
     _grafanaOn(r) {
       const t = this.t;
       const head = r.error
@@ -96,16 +108,12 @@ export const GrafanaSection = (Base) =>
         : r.moved
         ? this._setupFound("mdi:alert-circle", t("graf_outdated"), t("graf_moved"), "bad")
         : this._setupFound("mdi:check-circle", t("graf_on"), t(r.empty ? "graf_empty" : "graf_checked"));
-      const page = this._grafanaPage;
-      return html`${this._grafanaFlow(true, !r.error && !r.moved)}${head}
-        ${!r.error && page
-          ? html`<iframe class="graf-chart" title=${t("graf_w_long")} src=${this._grafanaUrl(`${page}/d-solo`, r.entity, `&panelId=${CHART}`)}></iframe>`
-          : nothing}
+      return html`${head}
         ${r.moved || r.error === "denied"
           ? html`<button class="btn primary graf-again" ?disabled=${!!this._working} @click=${() => this._grafanaRepair(r)}>${t("graf_set_up_again")}</button>`
           : r.error
           ? html`<button class="btn graf-look" ?disabled=${!!this._grafanaLoading} @click=${() => this._loadGrafana()}>${t("influx_look_again")}</button>`
-          : html`<button class="btn primary graf-open" @click=${() => this._grafanaOpen(r.entity)}>${t("graf_open")}</button>`}
+          : html`<button class="btn graf-open" @click=${() => this._grafanaOpen(r.entity)}>${t("graf_open")}</button>`}
         <dl class="influx-facts">
           <div><dt>${t("graf_others")}</dt><dd>${r.dashboards == null ? t("unknown") : number(r.dashboards, this.lang)}</dd></div>
           <div><dt>${t("graf_source")}</dt><dd>${r.source}</dd></div>

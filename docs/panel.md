@@ -40,21 +40,25 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 
 ## Database: what fills it?
 
+What needs a look stands on top, a line for each: a finding of **Database health**, outdated rows nothing deletes, a damaged old database, trouble with the long-term data. A click opens it. Below it are the map, the entities and the two charts over time. The lines at the end lead to everything else: the same lines while all is well, and the page **Long-term data**.
+
+![The Database page on a phone: the notes on top, size, map, the biggest entities, size over time, the hours in which most is written, and the lines to everything else, light and dark (example data)](images/database-phone.png)
+
 ![The database as a map by integration; selecting one shows the devices (example data)](images/database.png)
 
-- **A map of the database** in bytes per integration; selecting one shows its devices, and the device's entities sit beside the map with their retention. Size or rows per day.
+- **A map of the database** in bytes per integration; selecting one shows its devices, and the device's entities sit beside the map with their retention. Size or rows per day. On a phone the list below the map names its colours.
 - **Database health**: write buffer (WAL), growth, whether Home Assistant's nightly cleanup keeps up (and why not), error check, sudden heavy writers and the **long-term statistics**: what Home Assistant reports per statistic in plain words (a changed unit, a sensor that is gone), hours without any statistics, and hours a statistic has twice. Hours in which a meter probably counted its whole reading once more are listed as **possible wrong meter jumps**: **Look** shows the hours now and once corrected, and only your yes corrects them, [with Undo](how-it-works.md#wrong-meter-jumps).
 - **A statistic to its successor**: after a device swap the new sensor starts a statistic of its own and the Energy dashboard loses the years before. Storage Manager moves the old statistic to the new sensor instead of deleting it, with the meter running on without a drop.
 - **When is data written?**: new states per hour over the last week; a field shows who wrote in that hour.
-- **Long-term data in InfluxDB**: connect an InfluxDB, or see what one you use already gets. See [how it works](how-it-works.md#long-term-data-in-influxdb).
-  - **On top**: whether InfluxDB answers, how much space it takes, and what a year adds.
+- **Long-term data**: a page of its own for InfluxDB, the archive and Grafana. A line of the Database page leads there and says when something is wrong. Connect an InfluxDB, or see what one you use already gets. See [how it works](how-it-works.md#long-term-data-in-influxdb).
+  - **On top**: whether InfluxDB and Grafana answer, how far back Home Assistant and InfluxDB reach, how much space InfluxDB takes, and what a year adds.
   - ***Your setup***: one line with your filter in short and the number of notes. It opens with a click, and by itself when something is wrong.
-  - **What goes to InfluxDB**: one list with a switch for each entity, also beside a filter of your own in YAML. *Suggestions* are entities of little use there.
+  - ***New values***: one list with a switch for each entity, also beside a filter of your own in YAML. *Suggestions* are entities of little use there.
   - ***Refused***: entities whose values InfluxDB does not take, each with the reason and what helps. A notice above the list leads there. *Check now* looks again. See [refused values](how-it-works.md#refused-values).
   - ***Send less***: leaves out name, icon, and kind with every value.
-  - ***Copy long-term statistics***: opens with a click. The two bars show how far back each side reaches.
+  - ***Copy long-term statistics***: whether all is copied, and when it was last compared.
 
-  ![Long-term data in InfluxDB: connected, the space it takes and what a year adds, your setup in one line, the list of entities with a switch for each, and the switch to send less (example data)](images/influxdb.png)
+  ![The page for long-term data: InfluxDB and Grafana connected, how far back each side reaches, the space it takes, and the lines to what is sent and to the setup, light and dark (example data)](images/influxdb.png)
 
   ![A switch just set, with Undo, and the same switch in an entity's sheet, light and dark (example data)](images/influxdb-switch.png)
 - **Charts with Grafana**: finds your Grafana or installs it as an app, connects it to InfluxDB and creates a dashboard for all years of an entity. While InfluxDB is not connected, both are set up in one block, each as an app or at an address you enter or let it search for. See [how it works](how-it-works.md#charts-with-grafana).
@@ -66,8 +70,8 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 
 - **Archive history**: with InfluxDB connected, move the old single values of chosen entities there and keep only 1, 3 or 7 days in Home Assistant. It starts with the entities where that is worth it, copies and checks first, and asks before anything goes. See [how it works](how-it-works.md#archive-old-history).
 
-- **Effect**: the database size over time, with your changes marked; drag a range to see who wrote in it.
-- **The entity list** with filters (integration, device, usage, origin, last write, retention, status), and a **detail sheet** per entity. It starts with what to do: a recommendation with the size before and after, a planned change waiting for **Apply**, or that nothing is to do. Below: how long it stays and why, who uses it, and what it writes per day. **Look closer** opens what causes new rows, the biggest attributes, the time of day, the stored rows, and a _lean copy_ that records the value only.
+- **Size over time**: the database size with your changes marked; drag a range, or open *Who wrote?*, to see who wrote in it.
+- **The entity list**, on a phone the biggest five with all others one tap away, with filters (integration, device, usage, origin, last write, retention, status), and a **detail sheet** per entity. It starts with what to do: a recommendation with the size before and after, a planned change waiting for **Apply**, or that nothing is to do. Below: how long it stays and why, who uses it, and what it writes per day. **Look closer** opens what causes new rows, the biggest attributes, the time of day, the stored rows, and a _lean copy_ that records the value only.
 
 | Database health | A statistic to its successor |
 |---|---|
@@ -75,7 +79,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 
 | When is data written? | Who wrote in that hour |
 |---|---|
-| ![New states per hour over seven days, the busiest hour marked (example data)](images/heatmap.png) | ![The entities that wrote most in one hour, with rows and bytes (example data)](images/time-window.png) |
+| ![The size over time beside the new states per hour over seven days, the busiest hour marked (example data)](images/heatmap.png) | ![The entities that wrote most in one hour, with rows and bytes (example data)](images/time-window.png) |
 
 ![Detail sheet of an entity: the recommendation with the size before and after, how long it stays, who uses it, and what it writes (example data)](images/detail.png)
 

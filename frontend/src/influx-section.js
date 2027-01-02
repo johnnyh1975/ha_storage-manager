@@ -8,6 +8,8 @@ const DAY = 86400;
 const FILLED_SHOWN = 7 * DAY;
 // counted again this long after the last tick or name
 const COUNT_AFTER = 400;
+// of the notes on the user's lines: all but what only informs
+const NEEDS_LOOK = ([icon]) => icon !== "mdi:information-outline";
 
 /** @param {typeof import("./panel.js").PanelBase} Base */
 export const InfluxSection = (Base) =>
@@ -28,6 +30,7 @@ export const InfluxSection = (Base) =>
         // the page works without the section; one shown already stays
       } finally {
         this._influxLoading = false;
+        if (!this._influx) this.requestUpdate(); // the page of its own says so
       }
     }
 
@@ -48,23 +51,32 @@ export const InfluxSection = (Base) =>
 
     // ------------------------------------------------------------ section
 
+    /** InfluxDB does not take what it is sent. */
+    get _influxDown() {
+      const s = this._influx;
+      return !!(s?.connected && (s.server?.error || s.away_since || s.sending === false));
+    }
+
+    /** The choice of entities waits for the user: for lines to replace, or for the packages folder. */
+    get _influxByHand() {
+      return ["by_hand", "packages"].includes(this._influx?.choice?.state);
+    }
+
+    /** Something about it needs a look; while both are set up in one go the steps say how it goes. */
+    get _influxBad() {
+      const s = this._influx;
+      return !this._grafanaWithInflux && !!(this._influxDown || (s?.connected && (s.copy.error || s.refused?.rows.length || (s.copy.on && s.server?.keeps) || this._influxListWrong || this._influxByHand || this._influxNotes(s.yaml).some(NEEDS_LOOK))));
+    }
+
+    /** All of it on the page "Long-term data": the setup, its steps, or how it is doing. */
     _renderInflux() {
-      const t = this.t;
       const s = this._influx;
       if (!s) return nothing;
       // set up in one go: the steps of both stand here until the last one
       const both = this._grafanaWithInflux;
-      const bad = !both && s.connected && (s.server?.error || s.copy.error || s.away_since || s.sending === false || s.refused?.rows.length);
-      return this._section(
-        "influx",
-        {
-          title: t(s.connected ? "influx_title" : "setup_title"),
-          badge: bad ? html`<span class="tag warn">${t("influx_problem")}</span>` : nothing,
-          fold: true,
-          // set up: how it is doing; not set up: an offer that takes little room
-          open: s.connected || !!s.setup || !!s.lines || /** @type {any} */ (s.yaml)?.connection === "no_address",
-        },
-        () => (both ? this._setupRun("grafana", this._grafana.job, true) : s.connected ? this._influxOn(s) : s.setup ? this._setupRun("influx", s.setup, s.setup_running) : this._influxOff(s))
+      if (s.connected && !both) return html`<div id="sec-influx" tabindex="-1">${this._longtermOn(s)}</div>`;
+      return this._section("influx", { title: this.t(s.connected ? "influx_title" : "setup_title") }, () =>
+        both ? this._setupRun("grafana", this._grafana.job, true) : s.setup ? this._setupRun("influx", s.setup, s.setup_running) : this._influxOff(s)
       );
     }
 
@@ -122,7 +134,8 @@ export const InfluxSection = (Base) =>
     /** How far back each of the two reaches, on one time axis. */
     _influxSpans(server, copy) {
       const t = this.t;
-      if (!copy.first) return nothing;
+      // switched off, it is not known how far what was copied reaches
+      if (!copy.on || !copy.first) return nothing;
       const now = Date.now() / 1000;
       // a first copy at work grows from today backwards
       const growing = copy.running && !copy.checked_at;
@@ -212,7 +225,7 @@ export const InfluxSection = (Base) =>
       return html`<div class="influx-head ${bad ? "bad" : ""}" role="status"><ha-icon icon=${bad ? "mdi:alert-circle" : "mdi:check-circle"}></ha-icon>
           <div><b>${title}</b><span class="muted small">${about}</span></div></div>
         ${away
-          ? html`<button class="btn influx-again" ?disabled=${!!this._influxLoading} @click=${() => this._loadInflux()}>${t("influx_look_again")}</button>`
+          ? html`<button class="btn primary influx-again" ?disabled=${!!this._influxLoading} @click=${() => this._loadInflux()}>${t("influx_look_again")}</button>`
           : nothing}
         ${s.filling && !bad ? html`<p class="influx-made"><ha-icon icon="mdi:sync"></ha-icon><span>${t("influx_filling")}</span></p>` : nothing}
         ${filled
@@ -240,9 +253,10 @@ export const InfluxSection = (Base) =>
     _influxKeepLine({ server, keep }) {
       const t = this.t;
       if (server.error || !keep) return nothing;
-      const line = (what) => html`<p class="influx-made"><ha-icon icon="mdi:database-clock-outline"></ha-icon><span>${what}</span></p>`;
-      if (!keep.possible) return line(t("err_influx_no_delete"));
-      return line(html`<button class="linklike influx-kept" @click=${() => this._goTo("influx-keep")}>${t("influx_kept", { time: this._influxKeptNow() })} <span aria-hidden="true">›</span></button>`);
+      const line = (sub, go) => html`<ha-icon icon="mdi:timer-sand"></ha-icon>
+        <span class="txt"><span class="name">${t("influx_keep_title")}</span><span class="muted small">${sub}</span></span>${go}`;
+      if (!keep.possible) return html`<div class="set-row">${line(t("err_influx_no_delete"), nothing)}</div>`;
+      return html`<button class="ov-row set-link influx-kept" @click=${() => this._goTo("influx-keep")}>${line(t("influx_kept", { time: this._influxKeptNow() }), html`<span class="go" aria-hidden="true">›</span>`)}</button>`;
     }
 
     _influxBar(name, share, value, cls) {
@@ -298,16 +312,16 @@ export const InfluxSection = (Base) =>
       </div>`;
     }
 
-    /** The copy of the long-term statistics; open by itself while it runs or stands still. */
+    /** The copy of the long-term statistics. */
     _influxCopy(s) {
       const t = this.t;
-      const { server, copy } = s;
+      const { copy } = s;
       const busy = !!this._working;
       const count = (n) => number(n, this.lang);
       const failed = copy.on && !copy.running && copy.error;
       const compare = () => this._influxDo("influx_check");
       const { kind, icon, state, percent: done } = this._influxState(copy);
-      const body = copy.on
+      return copy.on
         ? html`<div class="influx-flow ${kind}">
               <div class="end"><ha-icon icon="mdi:home-assistant"></ha-icon><b>Home Assistant</b></div>
               <div class="link"><div class="pipe" aria-hidden="true"><i style="width:${done ?? (kind === "ok" ? 100 : 0)}%"></i></div>
@@ -317,7 +331,6 @@ export const InfluxSection = (Base) =>
               ? html`<div class="banner"><ha-icon icon="mdi:alert-outline"></ha-icon><div class="txt">${this._influxError(copy.error)}</div>
                   <button class="btn influx-check" ?disabled=${busy} @click=${compare}>${t("influx_retry")}</button></div>`
               : nothing}
-            ${this._influxSpans(server, copy)}
             ${copy.running ? html`<p class="muted small">${t("influx_leave")}</p>` : nothing}
             ${copy.checked_at
               ? html`<div class="kpis influx-kpis">
@@ -333,31 +346,26 @@ export const InfluxSection = (Base) =>
         : html`<p class="small">${t("influx_add_text")}</p>
             <button class="btn influx-start" ?disabled=${busy} @click=${() => this._influxDo("influx_copy", { on: true })}>${t("influx_start")}</button>
             ${this._influxMore([t("influx_how"), t("influx_limits"), t("influx_no_undo")])}`;
-      // it does not shut in front of someone who watches it finish
-      if (copy.on && (copy.running || copy.error)) this._influxCopyOpen = true;
-      return html`<details class="more-hint influx-copy" ?open=${!!this._influxCopyOpen}>
-        <summary>${t("influx_copy_fold")}: ${copy.on ? state : t("influx_state_off")}</summary>${body}</details>`;
     }
 
     /** What is sent and where to; open by itself when the user's lines need a look. */
     _influxSetup(s) {
       const t = this.t;
       const { choice, yaml } = s;
-      const own = choice.state === "by_hand" || choice.state === "packages";
+      const own = this._influxByHand;
       const named = yaml?.readable && yaml.filter && !yaml.gone.length ? yaml.filter.include.entities.length + yaml.filter.exclude.entities.length : 0;
       // open by itself only when something is wrong; after a click it stays as the user left it
       const wrong = !!(own || (yaml && (!yaml.readable || !yaml.filter || yaml.gone.length || yaml.connection === "other")));
-      const open = this._influxSetupOpen ?? wrong;
       // the line says in short what is below: what the filter takes, or the database, and how many notes
       const f = choice.own_filter && yaml?.filter?.include;
       const kinds = f ? [...f.domains, ...f.entity_globs] : [];
       const parts = [...kinds.slice(0, 3), ...(kinds.length > 3 ? [`+${number(kinds.length - 3, this.lang)}`] : []), ...(f && f.entities.length ? [t("influx_singles", { n: number(f.entities.length, this.lang) })] : [])];
       const notes = this._influxNotes(yaml);
-      const warn = notes.some(([icon]) => icon !== "mdi:information-outline");
+      const warn = own || notes.some(NEEDS_LOOK);
       const line = [parts.join(", ") || (f ? t("influx_rest") : s.server.database), notes.length ? t("influx_notes", { n: number(notes.length, this.lang) }) : ""].filter(Boolean).join(" · ");
-      return html`<details class="influx-block influx-setup-facts" ?open=${open}>
-        <summary @click=${(e) => { this._influxSetupOpen = !e.currentTarget.parentElement.open; }}><span class="txt"><span class="cap">${t("influx_your_setup")}</span>
-          <span class="small ${warn ? "warn-text" : "muted"}">${line}</span></span></summary>
+      return this._section("influx-setup", {
+        title: t("influx_your_setup"), icon: "mdi:database-cog-outline", sub: line, warn, fold: true, open: wrong, state: wrong ? "look" : "",
+      }, () => html`
         ${own
           ? html`<div class="banner"><ha-icon icon="mdi:filter-outline"></ha-icon><div class="txt">${t(`influx_${choice.state}`)}
               <details class="hand-step"><summary class="small">${t("influx_show_lines")}</summary>
@@ -368,15 +376,14 @@ export const InfluxSection = (Base) =>
         ${named ? html`<p class="influx-made"><ha-icon icon="mdi:check"></ha-icon><span>${t("influx_all_there")}</span></p>` : nothing}
         ${this._influxNoticed(yaml)}
         ${this._influxYaml(yaml)}
-        ${choice.mode === "all" && choice.own_filter && s.copy.on ? html`<p class="muted small">${t("influx_own_filter")}</p>` : nothing}
-      </details>`;
+        ${choice.mode === "all" && choice.own_filter && s.copy.on ? html`<p class="muted small">${t("influx_own_filter")}</p>` : nothing}`);
     }
 
-    _influxOn(s) {
+    /** What is wrong, or what the server itself deletes. */
+    _influxAlerts(s) {
       const t = this.t;
       const { server } = s;
-      return html`${this._influxHead(s)}
-        ${server.error && !s.away_since
+      return html`${server.error && !s.away_since
           ? html`<div class="banner"><ha-icon icon="mdi:alert-outline"></ha-icon><div class="txt">${this._influxError(server.error)}</div></div>`
           : nothing}
         ${!server.error && s.sending === false
@@ -385,9 +392,7 @@ export const InfluxSection = (Base) =>
         ${server.keeps
           ? html`<div class="banner"><ha-icon icon="mdi:timer-sand"></ha-icon>
               <div class="txt">${t(s.copy.on ? "influx_keeps" : "influx_keep_server", { n: number(this._influxServerDays, this.lang) })}</div></div>`
-          : nothing}
-        ${this._influxSize(s)}${this._influxKeepLine(s)}${this._influxSetup(s)}${this._renderInfluxList(s)}${this._influxSparse(s)}
-        <div class="influx-block">${this._influxCopy(s)}</div>`;
+          : nothing}`;
     }
 
     /** One command that answers with the new state. */
