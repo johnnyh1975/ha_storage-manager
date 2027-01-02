@@ -196,7 +196,8 @@ async def test_goes_on_after_an_outage(hass: HomeAssistant, server: FakeInflux, 
     assert not c.influx.failing_long()
     data["failed_since"] = time.time() - 25 * HOUR
     repairs.async_update_issues(hass, c)
-    assert ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_INFLUX)
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, ISSUE_INFLUX)
+    assert issue.translation_placeholders["panel"].endswith("#longterm")
     assert c.influx.problems() == ["influxdb"]
     data = await _run(c)
     assert data["error"] is None and sum(server.writes) == HOURS

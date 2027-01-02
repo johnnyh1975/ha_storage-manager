@@ -1053,8 +1053,11 @@ export const styles = css`
   svg.treemap { width: 100%; height: auto; display: block; margin-bottom: 4px; }
   /* the Database tab: a finding on top, the size with its map, two charts beside each other */
   .card.db-look { border-color: var(--warning-color, #ffa600); padding-block: 0; }
-  .db-look section.setting { border-top: 0; }
-  .db-look section.setting .fold-toggle > ha-icon { color: var(--warning-color, #ffa600); }
+  .card.db-look.bad { border-color: var(--error-color, #db4437); }
+  .db-look > :first-child { border-top: 0; }
+  .db-look section.setting .fold-toggle > ha-icon, .db-look .set-row > ha-icon, .db-look .set-link > ha-icon { color: var(--warning-color, #ffa600); }
+  .db-look.bad #sec-health .fold-toggle > ha-icon { color: var(--error-color, #db4437); }
+  .setting .warn-text.bad { color: color-mix(in srgb, var(--error-color, #db4437) 78%, var(--primary-text-color, #212121)); }
   .db-kpis { display: flex; align-items: center; gap: 24px; }
   .db-kpis .kpis { flex: 1; min-width: 0; }
   .db-again { display: inline-flex; align-items: center; gap: 8px; flex: none; text-align: start; }

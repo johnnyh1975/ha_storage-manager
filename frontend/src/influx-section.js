@@ -8,6 +8,8 @@ const DAY = 86400;
 const FILLED_SHOWN = 7 * DAY;
 // counted again this long after the last tick or name
 const COUNT_AFTER = 400;
+// of the notes on the user's lines: all but what only informs
+const NEEDS_LOOK = ([icon]) => icon !== "mdi:information-outline";
 
 /** @param {typeof import("./panel.js").PanelBase} Base */
 export const InfluxSection = (Base) =>
@@ -58,7 +60,7 @@ export const InfluxSection = (Base) =>
     /** Something about it needs a look; while both are set up in one go the steps say how it goes. */
     get _influxBad() {
       const s = this._influx;
-      return !this._grafanaWithInflux && !!(this._influxDown || (s?.connected && (s.copy.error || s.refused?.rows.length)));
+      return !this._grafanaWithInflux && !!(this._influxDown || (s?.connected && (s.copy.error || s.refused?.rows.length || (s.copy.on && s.server?.keeps) || this._influxListWrong || this._influxNotes(s.yaml).some(NEEDS_LOOK))));
     }
 
     /** All of it on the page "Long-term data": the setup, its steps, or how it is doing. */
@@ -127,7 +129,8 @@ export const InfluxSection = (Base) =>
     /** How far back each of the two reaches, on one time axis. */
     _influxSpans(server, copy) {
       const t = this.t;
-      if (!copy.first) return nothing;
+      // switched off, it is not known how far what was copied reaches
+      if (!copy.on || !copy.first) return nothing;
       const now = Date.now() / 1000;
       // a first copy at work grows from today backwards
       const growing = copy.running && !copy.checked_at;
@@ -217,7 +220,7 @@ export const InfluxSection = (Base) =>
       return html`<div class="influx-head ${bad ? "bad" : ""}" role="status"><ha-icon icon=${bad ? "mdi:alert-circle" : "mdi:check-circle"}></ha-icon>
           <div><b>${title}</b><span class="muted small">${about}</span></div></div>
         ${away
-          ? html`<button class="btn influx-again" ?disabled=${!!this._influxLoading} @click=${() => this._loadInflux()}>${t("influx_look_again")}</button>`
+          ? html`<button class="btn primary influx-again" ?disabled=${!!this._influxLoading} @click=${() => this._loadInflux()}>${t("influx_look_again")}</button>`
           : nothing}
         ${s.filling && !bad ? html`<p class="influx-made"><ha-icon icon="mdi:sync"></ha-icon><span>${t("influx_filling")}</span></p>` : nothing}
         ${filled
@@ -353,7 +356,7 @@ export const InfluxSection = (Base) =>
       const kinds = f ? [...f.domains, ...f.entity_globs] : [];
       const parts = [...kinds.slice(0, 3), ...(kinds.length > 3 ? [`+${number(kinds.length - 3, this.lang)}`] : []), ...(f && f.entities.length ? [t("influx_singles", { n: number(f.entities.length, this.lang) })] : [])];
       const notes = this._influxNotes(yaml);
-      const warn = notes.some(([icon]) => icon !== "mdi:information-outline");
+      const warn = notes.some(NEEDS_LOOK);
       const line = [parts.join(", ") || (f ? t("influx_rest") : s.server.database), notes.length ? t("influx_notes", { n: number(notes.length, this.lang) }) : ""].filter(Boolean).join(" · ");
       return this._section("influx-setup", {
         title: t("influx_your_setup"), icon: "mdi:database-cog-outline", sub: line, warn, fold: true, open: wrong, state: wrong ? "look" : "",

@@ -40,7 +40,7 @@ Storage Manager is a panel in the sidebar with five pages. A status line on ever
 
 ## Database: what fills it?
 
-What needs a look stands on top, in one line; a click opens it. Below it are the map, the entities and the two charts over time. The lines at the end lead to everything else: outdated rows, **Database health** when all is well, **Bring old statistics back**, and the page **Long-term data**.
+What needs a look stands on top, a line for each: a finding of **Database health**, outdated rows nothing deletes, a damaged old database, trouble with the long-term data. A click opens it. Below it are the map, the entities and the two charts over time. The lines at the end lead to everything else: the same lines while all is well, and the page **Long-term data**.
 
 ![The Database page on a phone: the notes on top, size, map, the biggest entities, size over time, the hours in which most is written, and the lines to everything else, light and dark (example data)](images/database-phone.png)
 
@@ -50,7 +50,7 @@ What needs a look stands on top, in one line; a click opens it. Below it are the
 - **Database health**: write buffer (WAL), growth, whether Home Assistant's nightly cleanup keeps up (and why not), error check, sudden heavy writers and the **long-term statistics**: what Home Assistant reports per statistic in plain words (a changed unit, a sensor that is gone), hours without any statistics, and hours a statistic has twice. Hours in which a meter probably counted its whole reading once more are listed as **possible wrong meter jumps**: **Look** shows the hours now and once corrected, and only your yes corrects them, [with Undo](how-it-works.md#wrong-meter-jumps).
 - **A statistic to its successor**: after a device swap the new sensor starts a statistic of its own and the Energy dashboard loses the years before. Storage Manager moves the old statistic to the new sensor instead of deleting it, with the meter running on without a drop.
 - **When is data written?**: new states per hour over the last week; a field shows who wrote in that hour.
-- **Long-term data**: a page of its own for InfluxDB, the archive and Grafana. The last line of the Database page leads there and says when something is wrong. Connect an InfluxDB, or see what one you use already gets. See [how it works](how-it-works.md#long-term-data-in-influxdb).
+- **Long-term data**: a page of its own for InfluxDB, the archive and Grafana. A line of the Database page leads there and says when something is wrong. Connect an InfluxDB, or see what one you use already gets. See [how it works](how-it-works.md#long-term-data-in-influxdb).
   - **On top**: whether InfluxDB and Grafana answer, how far back Home Assistant and InfluxDB reach, how much space InfluxDB takes, and what a year adds.
   - ***Your setup***: one line with your filter in short and the number of notes. It opens with a click, and by itself when something is wrong.
   - ***New values***: one list with a switch for each entity, also beside a filter of your own in YAML. *Suggestions* are entities of little use there.

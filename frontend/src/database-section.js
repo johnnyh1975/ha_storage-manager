@@ -200,10 +200,10 @@ export const DatabaseSection = (Base) =>
      */
     /**
      * @param {string} key
-     * @param {{ title: unknown, meta?: unknown, badge?: unknown, actions?: unknown, fold?: boolean, open?: boolean, state?: string, icon?: string, sub?: unknown, value?: unknown, warn?: boolean, level?: number }} head
+     * @param {{ title: unknown, meta?: unknown, badge?: unknown, actions?: unknown, fold?: boolean, open?: boolean, state?: string, icon?: string, sub?: unknown, value?: unknown, warn?: boolean, bad?: boolean, level?: number }} head
      * @param {() => unknown} body
      */
-    _section(key, { title, meta = nothing, badge = nothing, actions = nothing, fold = false, open = false, state = "", icon = "", sub = "", value = "", warn = false, level = 3 }, body) {
+    _section(key, { title, meta = nothing, badge = nothing, actions = nothing, fold = false, open = false, state = "", icon = "", sub = "", value = "", warn = false, bad = false, level = 3 }, body) {
       const foldKey = state ? `${key}:${state}` : key;
       // a jump to it opens it as it is now
       (this._foldKeys ??= {})[key] = fold ? foldKey : null;
@@ -215,7 +215,7 @@ export const DatabaseSection = (Base) =>
           <h3 class="fold-title" aria-level=${level}><button class="fold-toggle" aria-expanded=${isOpen ? "true" : "false"}
             aria-controls=${isOpen ? `sec-${key}-body` : nothing} @click=${() => this._setFold(foldKey, !isOpen)}>
             <ha-icon icon=${icon}></ha-icon><span class="txt"><span class="name" id=${titleId}>${title}</span>
-              <span class="small ${warn ? "warn-text" : "muted"}">${warn ? html`<ha-icon icon="mdi:alert"></ha-icon>` : nothing}${sub}</span></span>
+              <span class="small ${bad ? "warn-text bad" : warn ? "warn-text" : "muted"}">${warn ? html`<ha-icon icon=${bad ? "mdi:alert-circle" : "mdi:alert"}></ha-icon>` : nothing}${sub}</span></span>
             ${value ? html`<b class="num">${value}</b>` : nothing}<span class="chev" aria-hidden="true">${isOpen ? "▾" : "›"}</span></button></h3>
           ${isOpen ? html`<div id=${`sec-${key}-body`}>${body()}</div>` : nothing}
         </section>`;

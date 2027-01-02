@@ -24,17 +24,19 @@ export const DbHealth = (Base) =>
       const { gaps } = h.checks.find((c) => c.key === "statistics")?.values || {};
       const gap = gaps?.hours ? [t("hs_gap_title", { n: number(gaps.hours, this.lang) })] : [];
       const warn = look.length > 0;
+      const bad = h.status === "error";
       return this._section(
         "health",
         {
           title: t("health_database"),
           icon: "mdi:heart-pulse",
-          sub: warn || gap.length ? [...look.map(name), ...gap].join(" · ") : t(`status_${h.status}`),
+          sub: warn || gap.length ? (bad ? `${t("status_error")}: ` : "") + [...look.map(name), ...gap].join(" · ") : t(`status_${h.status}`),
           warn,
+          bad,
           // on top of the page it stands in no card with a title
           level: warn ? 2 : 3,
           fold: true,
-          open: h.status === "error",
+          open: bad,
           // folded before, it opens again for a new error; one settled does not shut it
           state: look.filter((c) => c.status === "error").map((c) => c.key).sort().join(","),
         },

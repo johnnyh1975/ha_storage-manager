@@ -3,7 +3,6 @@
 import { html, nothing, svg } from "lit";
 import { bytes, dateTime, hourClock, number, percent, relativeTime, uses12h } from "./format.js";
 import { changeCount } from "./util.js";
-import { FIRST } from "./database-section.js";
 
 const ENGINES = { sqlite: "SQLite", mysql: "MariaDB/MySQL", postgresql: "PostgreSQL" };
 // so many of the biggest entities on a phone
@@ -73,8 +72,20 @@ export const DatabasePage = (Base) =>
       // on a phone the size and the map of it are one card
       const fill = ready ? this._renderFill(ent, this.narrow ? head : nothing) : nothing;
       const notes = this._healthNotes();
+      // what needs a look stands on top, in the same order as the lines at the end; a damaged copy
+      // stays there while it is read, so that it does not move away under the finger;
+      // a cleanup that hangs is one of the findings already
+      const lines = [
+        { look: notes.length > 0, draw: () => this._renderDbHealth() },
+        { look: this._obsoleteWarns(ov) && !notes.some((c) => c.key === "purge"), draw: () => this._obsoleteLine(ov) },
+        { look: !!this._rescueLoss(), draw: (level) => this._renderRescue(level) },
+        { look: this._longtermWarns(), draw: () => this._longtermLine() },
+      ];
+      const look = lines.filter((l) => l.look);
+      const rest = lines.filter((l) => !l.look).map((l) => l.draw(3)).filter((x) => x !== nothing);
+      const bad = this._health?.database?.status === "error";
       return html`
-        ${notes.length ? html`<div class="card db-look">${this._renderDbHealth()}</div>` : nothing}
+        ${look.length ? html`<div class="card db-look ${bad ? "bad" : ""}">${look.map((l) => l.draw(2))}</div>` : nothing}
         ${this.narrow && fill !== nothing ? nothing : html`<div class="card">${head}</div>`}
         ${!ent
           ? html`<div class="card"><div class="center"><span class="spinner"></span></div></div>`
@@ -82,12 +93,7 @@ export const DatabasePage = (Base) =>
         ${ent?.analysis_at ? this._renderExplorer(ent) : nothing}
         <div class="db-charts">${this._renderEffect(ent)}${this._renderHeatmap()}</div>
         ${this._window.renderResult()}
-        <section class="card all-settings" aria-labelledby="db-more"><h2 id="db-more">${t("db_more")}</h2>
-          ${this._obsoleteLine(ov)}
-          ${notes.length ? nothing : this._renderDbHealth()}
-          ${this._renderRescue()}
-          ${this._longtermLine()}
-        </section>`;
+        ${rest.length ? html`<section class="card all-settings" aria-labelledby="db-more"><h2 id="db-more">${t("db_more")}</h2>${rest}</section>` : nothing}`;
     }
 
     /** The size, how long everything stays, and the analysis; how exact it is, folded. */
@@ -120,6 +126,12 @@ export const DatabasePage = (Base) =>
       </div>`;
     }
 
+    /** Rows past their time that nothing deletes: the nightly cleanup is off or hangs. */
+    _obsoleteWarns(ov) {
+      const { obsolete: old } = ov.data.database;
+      return !!(old?.states || old?.events) && (ov.data.recorder.effective_settings?.auto_purge === false || ov.data.nightly_purge?.state === "stuck");
+    }
+
     /** Rows past their time: whether Home Assistant deletes them tonight, and the way to do it now. */
     _obsoleteLine(ov) {
       const t = this.t;
@@ -128,7 +140,7 @@ export const DatabasePage = (Base) =>
       if (!n) return nothing;
       const off = ov.data.recorder.effective_settings?.auto_purge === false;
       const stuck = ov.data.nightly_purge?.state === "stuck";
-      const warn = off || stuck;
+      const warn = this._obsoleteWarns(ov);
       const locked = this._dbDamaged();
       return html`<div class="set-row obsolete"><ha-icon icon="mdi:broom"></ha-icon>
         <span class="txt"><span class="name">${t("db_outdated")}</span>
@@ -158,9 +170,9 @@ export const DatabasePage = (Base) =>
       };
       return html`<section class="card" id="sec-entities" tabindex="-1" aria-labelledby="sec-entities-title">
         <h2 id="sec-entities-title">${t("db_biggest")}</h2>
-        ${rows.map(row)}
+        ${rows.length ? rows.map(row) : html`<p class="muted small">${t("db_biggest_none")}</p>`}
         ${this._orphanLine(ent)}
-        <button class="btn big-all" @click=${() => { this._limit = FIRST; this._view = "all"; }}>${t("db_browse", { n: number(ent.rows.length, this.lang) })}</button>
+        <button class="btn big-all" @click=${() => this._goTo("entities", { view: "all" })}>${t("db_browse", { n: number(ent.rows.length, this.lang) })}</button>
       </section>`;
     }
 
@@ -173,7 +185,8 @@ export const DatabasePage = (Base) =>
         <div class="fold-head"><h2 class="fold-title" id=${`sec-${key}-title`}>${title}</h2><span class="spacer"></span>${value}</div>
         ${body}
         ${more
-          ? html`<button class="linklike chart-more" aria-expanded=${open ? "true" : "false"} @click=${() => this._setFold(`chart-${key}`, !open)}>
+          ? html`<button class="linklike chart-more" aria-expanded=${open ? "true" : "false"} aria-label=${this.t("action_for", { action: fold, what: title })}
+              @click=${() => this._setFold(`chart-${key}`, !open)}>
               <span class="chev" aria-hidden="true">${open ? "▾" : "▸"}</span>${fold}</button>${open ? more() : nothing}`
           : nothing}
       </section>`;

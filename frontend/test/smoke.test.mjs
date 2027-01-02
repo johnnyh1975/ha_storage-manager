@@ -4296,7 +4296,7 @@ describe("2.3: the Database tab in order, and the page for long-term data", () =
         const ids = () => page.evaluate(() => [...document.querySelector("storage-manager-panel").renderRoot.querySelectorAll("main section[id], main #to-longterm, main .obsolete, main .db-head")].map((x) => x.id || x.classList[0] + x.classList[1]));
         const all = await ids();
         const at = (id) => all.findIndex((x) => x.includes(id));
-        for (const [a, b] of [["sec-health", "db-head"], ["sec-fill", "sec-entities"], ["sec-entities", "sec-effect"], ["sec-effect", "sec-heat"], ["sec-heat", "sec-rescue"], ["sec-rescue", "to-longterm"]])
+        for (const [a, b] of [["sec-health", "db-head"], ["sec-fill", "sec-entities"], ["sec-entities", "sec-effect"], ["sec-effect", "sec-heat"], ["sec-health", "sec-rescue"], ["sec-rescue", "sec-fill"], ["sec-heat", "to-longterm"]])
           assert.ok(at(a) >= 0 && at(a) < at(b), `${a} before ${b}: ${all}`);
         // nothing to look at: the same checks are one line at the end, a gap in the statistics is still named
         await page.evaluate(() => {
@@ -4306,7 +4306,7 @@ describe("2.3: the Database tab in order, and the page for long-term data", () =
           next.database.status = "ok";
           host._state.setHealth(next);
         });
-        await until(() => panel.locator(".db-look").count(), 0, "no finding on top");
+        await until(() => panel.locator(".db-look #sec-health").count(), 0, "no finding on top");
         assert.match(await panel.locator(".all-settings #sec-health").textContent(), /Gap in the statistics: 5 hours/);
         assert.deepEqual(errors, []);
       } finally {
@@ -4419,6 +4419,164 @@ describe("2.3: the Database tab in order, and the page for long-term data", () =
         await document.querySelector("storage-manager-panel")._loadInflux();
       });
       assert.match(await line.locator(".warn-text").textContent(), /InfluxDB: Problem/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("search and filter all: the list starts on the screen, wherever its button was", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      const button = panel.locator(".big-all");
+      await panel.locator("#sec-heat").waitFor();
+      await button.evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await button.click();
+      const top = () => panel.locator("#sec-entities").evaluate((el) => el.getBoundingClientRect().top);
+      await until(async () => { const y = await top(); return y > -20 && y < 250; }, true, "the start of the list is to be seen");
+      await page.waitForTimeout(1200);
+      assert.ok((await top()) > -20 && (await top()) < 250, "and stays");
+      assert.equal((await place(page))[3], "sec-entities");
+      assert.ok(await panel.locator("#sec-entities input[type=search]").count(), "with its search");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("every line with a warning stands on top, and goes back to the end", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      const set = (auto) => page.evaluate(async (auto_purge) => {
+        const data = window.__fixtures.overview.data;
+        data.database.obsolete = { states: 5000, events: 20, bytes: 9e6, keep_days: 10 };
+        data.recorder.effective_settings = { ...data.recorder.effective_settings, auto_purge };
+        await document.querySelector("storage-manager-panel")._loadOverview();
+      }, auto);
+      await set(true);
+      await tab(page, panel, "database");
+      await panel.locator("#sec-heat").waitFor();
+      assert.equal(await panel.locator(".all-settings .obsolete").count(), 1, "deleted tonight: nothing to look at");
+      assert.equal(await panel.locator(".db-look #sec-rescue").count(), 1, "a damaged copy was found");
+      await set(false);
+      await until(() => panel.locator(".db-look .obsolete").count(), 1, "nothing deletes them");
+      await connect(page);
+      assert.equal(await panel.locator(".all-settings #to-longterm").count(), 1);
+      await page.evaluate(async () => {
+        window.__influx.server.error = "unreachable";
+        await document.querySelector("storage-manager-panel")._loadInflux();
+      });
+      await until(() => panel.locator(".db-look #to-longterm").count(), 1, "InfluxDB in trouble");
+      // each of them once
+      for (const id of ["#sec-health", ".obsolete", "#sec-rescue", "#to-longterm"]) assert.equal(await panel.locator(id).count(), 1, id);
+      assert.deepEqual(await axe(page, "main"), []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a damaged database is red and named a problem, also folded", async () => {
+    const { page, panel, errors, close } = await open("en", "desktop", "&theme=dark");
+    try {
+      await tab(page, panel, "database");
+      await panel.locator(".db-look").waitFor();
+      assert.equal(await panel.locator(".db-look.bad").count(), 0, "a warning only");
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        const next = structuredClone(host._health);
+        Object.assign(next.database.checks.find((c) => c.key === "integrity"), { status: "error" });
+        next.database.status = "error";
+        host._state.setHealth(next);
+      });
+      const toggle = panel.locator(".db-look.bad #sec-health .fold-toggle");
+      await toggle.waitFor();
+      await toggle.click();
+      assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+      assert.match(await toggle.locator(".warn-text.bad").textContent(), /^Problem: /);
+      assert.deepEqual(await axe(page, "main"), []);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the line names what the page behind it warns of", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      await connect(page);
+      const line = panel.locator("#to-longterm");
+      const warns = (change) => page.evaluate(async (change) => {
+        const host = document.querySelector("storage-manager-panel");
+        const was = [host._influx, host._influxList, host._influxListFailed];
+        const yaml = { readable: true, filter: { include: { domains: [], entity_globs: [], entities: [] }, exclude: { domains: [], entity_globs: [], entities: [] } }, gone: [], connection: "same" };
+        host._influx = { ...host._influx, yaml: { ...yaml, ...change.yaml }, server: { ...host._influx.server, ...change.server }, copy: { ...host._influx.copy, ...change.copy } };
+        if (change.list) host._influxList = { ...host._influxList, state: change.list };
+        if (change.failed) [host._influxList, host._influxListFailed] = [undefined, true];
+        await host.updateComplete;
+        const text = host.renderRoot.querySelector("#to-longterm .warn-text")?.textContent || "";
+        [host._influx, host._influxList, host._influxListFailed] = was;
+        await host.updateComplete;
+        return text;
+      }, change);
+      assert.equal(await warns({}), "");
+      assert.equal(await warns({ yaml: { connection: "taken_over" } }), "", "only informs");
+      for (const change of [
+        { yaml: { readable: false } }, { yaml: { gone: ["sensor.away"] } }, { yaml: { connection: "other" } },
+        { list: "unreadable" }, { list: "refused" }, { failed: true }, { server: { keeps: 30 * 86400 }, copy: { on: true } },
+      ]) assert.match(await warns(change), /InfluxDB: Problem/, JSON.stringify(change));
+      // without the copy a time set on the server is a choice: said, not warned of
+      await page.evaluate(async () => { window.__influx.server.keeps = 30 * 86400; await document.querySelector("storage-manager-panel")._loadInflux(); });
+      assert.match(await line.textContent(), /InfluxDB \(Kept: 30 days\)/);
+      assert.equal(await line.locator(".warn-text").count(), 0);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("no bars without the copy, and looking again comes first while InfluxDB is away", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      await connect(page);
+      await panel.locator("#to-longterm").click();
+      await panel.locator(".long-state").waitFor();
+      const set = (copy, away_since) => page.evaluate(async ([copy, away_since]) => {
+        const host = document.querySelector("storage-manager-panel");
+        host._influx = { ...host._influx, away_since, copy: { ...host._influx.copy, ...copy } };
+        host._grafana = { influx: true, ready: { entity: "sensor.a", url: "http://192.0.2.11:3000" } };
+        await host.updateComplete;
+      }, [copy, away_since]);
+      const first = 1735689600;
+      await set({ on: true, first, since: first, checked_at: first }, null);
+      assert.equal(await panel.locator(".long-state .influx-spans").count(), 1);
+      assert.match(await panel.locator(".long-open").getAttribute("class"), /primary/);
+      await set({ on: false, first, since: null, checked_at: null }, first);
+      assert.equal(await panel.locator(".influx-spans").count(), 0, "what was copied is still there: no empty bar");
+      assert.match(await panel.locator(".influx-again").getAttribute("class"), /primary/);
+      assert.doesNotMatch(await panel.locator(".long-open").getAttribute("class"), /primary/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the two charts name their buttons apart, and a phone says why it lists no entities", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      await panel.locator("#sec-heat").waitFor();
+      const names = await panel.locator(".db-charts .chart-more").evaluateAll((all) => all.map((b) => b.getAttribute("aria-label")));
+      assert.equal(new Set(names).size, 2);
+      for (const name of names) assert.match(name, /^Who wrote\?/);
+      await page.evaluate(() => {
+        const host = document.querySelector("storage-manager-panel");
+        host._state.setEntities({ ...host._entities, rows: host._entities.rows.map((r) => ({ ...r, top: false })) });
+      });
+      await until(async () => /No entity stands out/.test(await panel.locator("#sec-entities").textContent()), true, "says so");
       assert.deepEqual(errors, []);
     } finally {
       await close();
