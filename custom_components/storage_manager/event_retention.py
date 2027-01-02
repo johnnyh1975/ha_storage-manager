@@ -195,6 +195,8 @@ class EventRetention:
                 return result
             finally:
                 self._c.set_busy(None)
+            # asked before the rule changes
+            await self._c.undo_files.async_noted(result["undo"])
             save()
             info = dict(details)
             if result["undo"]:

@@ -534,7 +534,11 @@ class MeterJumps:
                 _add(session, corrected, 1)
             return True
 
-        await self._c.store.async_mark_running(ACTION, note)
+        try:
+            await self._c.store.async_mark_running(ACTION, note, or_stop=True)
+        except HomeAssistantError:
+            await self._c.undo_files.async_drop(saved)
+            raise
         failed: str | None = "stopped"
         try:
             if not await async_run_on_recorder(

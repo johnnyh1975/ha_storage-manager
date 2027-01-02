@@ -17,7 +17,7 @@ from custom_components.storage_manager import database, meter_jumps, safety, sta
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
-from .helpers import _ws
+from .helpers import _ws, full_disk
 from .test_influx import _sql
 from .test_rescue import HOUR, _top
 
@@ -439,3 +439,13 @@ async def test_not_readable(hass: HomeAssistant, c: Any) -> None:
     with patch.object(meter_jumps, "_all", side_effect=ValueError):
         assert (await _statistics(c))["values"]["jumps"] is None
     assert statistics_check.Report.__annotations__["jumps"]
+
+
+async def test_no_correction_whose_undo_cannot_be_noted(hass: HomeAssistant, c: Any) -> None:
+    """Nothing is written, and the Undo file goes again."""
+    jump = await _one(hass, c)
+    before = await _sums(hass, POWER)
+    with full_disk(), pytest.raises(HomeAssistantError, match="not_saved"):
+        await c.meter_jumps.async_correct(jump["metadata_id"], jump["at"])
+    assert await _sums(hass, POWER) == before and c.store.data.running is None
+    assert not list(undo.undo_dir(hass.config.config_dir).glob("*"))

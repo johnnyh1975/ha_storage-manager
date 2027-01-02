@@ -526,6 +526,8 @@ class InfluxKeep:
             try:
                 with _understood():
                     saved = None if final else await self._async_export(client, job)
+                # asked before the times change
+                await self._c.undo_files.async_noted(saved)
                 before = self._times
                 self._save(job)
                 data["keep_open"] = {"only": job.only}
@@ -582,7 +584,7 @@ class InfluxKeep:
         self._step = step
         self._c.async_update_listeners()
 
-    async def _async_export(self, client: InfluxClient, job: _Job) -> dict[str, Any]:
+    async def _async_export(self, client: InfluxClient, job: _Job) -> undo.Saved:
         hass, service = self._c.hass, self._c.undo_files
         config_dir = hass.config.config_dir
         spare = service.undone_ids()
@@ -597,7 +599,7 @@ class InfluxKeep:
         )
         await hass.async_add_executor_job(lambda: undo.prune(config_dir, keep=undo_id, spare=spare))
         self._c.invalidate("files")
-        return {"id": undo_id, **info}
+        return {"id": undo_id, "bytes": info["bytes"], "rows": info["rows"]}
 
     # ---- the night -----------------------------------------------------
 
@@ -749,6 +751,8 @@ class InfluxKeep:
             connection = (await self._target()).connection
             if connection is None:  # pragma: no cover - gone since the preview
                 raise InfluxError("not_connected")
+            # a restart with the old times on disk would delete what comes back
+            await self._c.store.async_save_or_stop()
             after = self._times.changed(self._back(self._c.undo_files.entry(undo_id)))
             self._data["keep"], self._data["keep_own"] = after.default, after.own
             self._data["keep_last"] = None

@@ -809,6 +809,7 @@ export const es = {
   err_orphans_not_ready: "Home Assistant aún se está iniciando: las entidades de las integraciones que se están cargando parecerían borradas. Vuelva a intentarlo cuando haya arrancado.",
   err_recorder_stopped: "El recorder de Home Assistant se ha detenido. No se cambia nada más en la base de datos; reinicie Home Assistant.",
   err_recorder_stuck: "El recorder de Home Assistant no puede guardar sus últimos valores. No se cambia nada más en la base de datos; reinicie Home Assistant. El motivo está en su registro.",
+  err_not_saved: "Storage Manager no ha podido guardar sus propias notas porque el disco está lleno o no se puede escribir en él. Sin ellas no habría una forma fiable de deshacer, así que se ha detenido antes de borrar o escribir nada más en la base de datos. Libere algo de espacio e inténtelo de nuevo.",
   err_busy: "Ya hay otro cambio en curso. Inténtelo cuando termine; no se ha borrado nada.",
   err_not_loaded: "Storage Manager se está recargando. Inténtelo de nuevo en un momento; no se ha borrado nada.",
   err_move_interrupted: "Este traslado se interrumpió por un reinicio antes de saber si se había escrito. Deshacer volvería a poner las horas antiguas junto a las trasladadas, por eso no se ofrece aquí. Revise ambas estadísticas en {tools} → Estadísticas.",

@@ -19,6 +19,7 @@ from custom_components.storage_manager import disk as disk_mod
 from custom_components.storage_manager.const import DOMAIN
 
 from .conftest import setup_entry
+from .helpers import full_disk
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
@@ -283,3 +284,21 @@ async def test_emergency_stops_when_a_purge_outlasts_the_wait(hass: HomeAssistan
         result = await coordinator.cleanup.async_clean(["orphans"], entity_ids=ids, emergency=True)
     assert purged.await_count == 1
     assert result["errors"] == ["purge still running: 7 rows left"]
+
+
+async def test_emergency_on_a_disk_that_takes_no_file(hass: HomeAssistant) -> None:
+    """Our own note cannot be saved on the full disk: the way that frees it goes on."""
+    coordinator = (await setup_entry(hass, {"backup_before_delete": True})).runtime_data
+    await _two_orphans(hass, coordinator)
+    ids = ["sensor.gone_big", "sensor.gone_small"]
+    purge = AsyncMock(return_value=0)
+    with (
+        patch.object(disk_mod, "local_disk_usage", return_value=_free(300)),
+        patch.object(database, "async_purge_entities", purge),
+        full_disk() as failed,
+    ):
+        result = await coordinator.cleanup.async_clean(["orphans"], entity_ids=ids, emergency=True)
+    assert failed
+    assert [call.args[1] for call in purge.await_args_list] == [[i] for i in ids]
+    assert result["blocked"] is None and result["errors"] == []
+    assert "failed" not in coordinator.store.data.history[-1]["details"]

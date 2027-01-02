@@ -29,6 +29,7 @@ KNOWN = {
     "emergency_server": "emergency_server",
     "emergency_not_needed": "emergency_not_needed",
     "orphans_not_ready": "orphans_not_ready",
+    "not_saved": "not_saved",
     "recorder_stopped": "recorder_stopped",
     "recorder_stuck": "recorder_stuck",
     "keep_longer_yaml": "keep_longer_yaml",

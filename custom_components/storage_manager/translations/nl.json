@@ -328,6 +328,9 @@
     "recorder_stopped": {
       "message": "De recorder van Home Assistant is gestopt. Er wordt niets meer in de database veranderd; herstart Home Assistant."
     },
+    "not_saved": {
+      "message": "Storage Manager kon zijn eigen notities niet opslaan, omdat de schijf vol is of niet beschreven kan worden. Zonder die notities is ongedaan maken niet betrouwbaar, daarom is het gestopt voordat er nog iets in de database werd verwijderd of geschreven. Maak wat ruimte vrij en probeer het opnieuw."
+    },
     "recorder_stuck": {
       "message": "De recorder van Home Assistant kan zijn laatste waarden niet opslaan. Er wordt niets meer in de database veranderd; herstart Home Assistant. De reden staat in het logboek."
     },

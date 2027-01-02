@@ -48,7 +48,7 @@ from custom_components.storage_manager.const import CARRY_TS
 from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
 
 from .conftest import setup_entry
-from .helpers import _ws
+from .helpers import _ws, full_disk
 from .test_statistics import _carried, _changes
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
@@ -1328,8 +1328,8 @@ async def test_undo_after_a_crash(hass: HomeAssistant, copy: Path, committed: bo
     notes: list[dict[str, Any]] = []
     save = store.async_mark_running
 
-    async def keep(action: str, details: dict[str, Any]) -> None:
-        await save(action, details)
+    async def keep(action: str, details: dict[str, Any], **how: Any) -> None:
+        await save(action, details, **how)
         notes.append(copy_module.deepcopy(store.data.running))
 
     preview = await coordinator.rescue.async_preview(DAMAGED)
@@ -1512,3 +1512,25 @@ def test_the_undo_file_says_what_was_added(tmp_path: Path) -> None:
     assert "rescued" not in undo.Spec().as_dict()
     assert undo.Spec(rescued=[{"a": 1}]).as_dict()["rescued"] == [{"a": 1}]
     assert timedelta(seconds=rescue.KEEP_SCAN) == timedelta(hours=1)
+
+
+async def test_no_hours_whose_undo_cannot_be_noted(hass: HomeAssistant, copy: Path) -> None:
+    """Full at the start: nothing is written. Full later: what went in keeps its Undo."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    await _today(hass)
+    before = (await _hours(hass, METER), await _hours(hass, TEMP))
+    preview = await coordinator.rescue.async_preview(DAMAGED)
+    with full_disk(), pytest.raises(HomeAssistantError, match="not_saved"):
+        await coordinator.rescue.async_bring(preview["id"])
+    assert (await _hours(hass, METER), await _hours(hass, TEMP)) == before
+    assert not list(undo.undo_dir(hass.config.config_dir).glob("*"))
+    assert coordinator.store.data.running is None
+
+    preview = await coordinator.rescue.async_preview(DAMAGED)
+    # the note of the run and the one of the first statistic are still written
+    with full_disk(2), pytest.raises(HomeAssistantError, match="not_saved"):
+        await coordinator.rescue.async_bring(preview["id"])
+    details = coordinator.store.data.history[-1]["details"]
+    assert details["failed"] == "not_saved" and details["statistics"] == 1
+    await coordinator.undo.async_undo(details["undo"]["id"])
+    assert (await _hours(hass, METER), await _hours(hass, TEMP)) == before

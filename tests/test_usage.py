@@ -146,28 +146,27 @@ async def test_collect_usage(prepared_hass: HomeAssistant) -> None:
         )
     )
     assert await async_setup_component(hass, "energy", {})
-    from homeassistant.components.energy.data import async_get_manager
+    from homeassistant.components.energy import data as energy_data
 
-    manager = await async_get_manager(hass)
-    await manager.async_update(
-        {
-            "energy_sources": [
-                {
-                    "type": "grid",
-                    "stat_energy_from": "sensor.grid",
-                    "stat_energy_to": None,
-                    "stat_cost": None,
-                    "stat_compensation": None,
-                    "entity_energy_price": None,
-                    "number_energy_price": None,
-                    "entity_energy_price_export": None,
-                    "number_energy_price_export": None,
-                    "cost_adjustment_day": 0,
-                }
-            ],
-            "device_consumption": [],
-        }
-    )
+    manager = await energy_data.async_get_manager(hass)
+    grid = {
+        "type": "grid",
+        "stat_energy_from": "sensor.grid",
+        "stat_energy_to": None,
+        "stat_cost": None,
+        "stat_compensation": None,
+        "entity_energy_price": None,
+        "number_energy_price": None,
+        "entity_energy_price_export": None,
+        "number_energy_price_export": None,
+        "cost_adjustment_day": 0,
+    }
+    if convert := getattr(energy_data, "source_from_legacy", None):
+        # since 2027.1 a source says its resource too, and the keys are shorter
+        await manager.async_update({"sources": [convert(grid)], "devices": []})
+    else:
+        await manager.async_update({"energy_sources": [grid], "device_consumption": []})
+    assert await usage.async_energy_roles(hass) == {"sensor.grid": "grid"}
     await hass.async_block_till_done()
     # the cost sensor the energy integration creates for the grid source
     from homeassistant.helpers import entity_registry as er

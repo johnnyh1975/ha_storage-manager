@@ -94,6 +94,7 @@ from .event_retention import EVENT_RETENTION_DAYS
 from .recorder_config import FILTER_KEYS, SETTING_KEYS
 from .retention_rules import AREA, CLASS, DEVICE, KINDS, Settings
 from .statistics_age import STATS_KEEP_MONTHS
+from .store import async_write
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -825,7 +826,8 @@ class SettingsCopy:
             return
         self.note()
         self._closed = True
-        await self._file.async_save({"states": self._states})
+        # a full disk must not keep the entry from unloading
+        await async_write(self._file, {"states": self._states})
 
     def current(self) -> State:
         """The settings in force."""
