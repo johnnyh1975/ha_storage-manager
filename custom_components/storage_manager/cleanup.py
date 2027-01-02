@@ -704,7 +704,16 @@ class CleanupService:
                     # the same dict the steps fill: what was switched off or
                     # disabled is saved with the note as it happens
                     note["deleted"] = deleted
-                    await self._c.store.async_mark_running("cleanup", note)
+                    try:
+                        # without an Undo nothing hangs on the note: an emergency goes
+                        # on, or a full disk would keep the cleanup from freeing it
+                        await self._c.store.async_mark_running(
+                            "cleanup", note, or_stop=bool(undo_info)
+                        )
+                    except HomeAssistantError:
+                        await self._c.undo.async_drop(undo_info)
+                        undo_info = None
+                        raise
                 if blocked is None:
                     await self._clean_database(
                         db_targets, sel, results, deleted, steps=emergency, errors=errors
@@ -1042,7 +1051,8 @@ class CleanupService:
             # and the sweep would clear the restored rows of the rest
             deleted["statistics_off"] = list(switch_off)
             # on disk now, not in ten seconds: a crash meanwhile would lose it
-            await self._c.store.async_flush()
+            if not await self._c.store.async_flush():
+                raise HomeAssistantError("not_saved")
             if not await self._c.async_sync_package():  # pragma: no cover - checked above
                 errors.append("packages_missing")
         ids = [i["statistic_id"] for i in items]
@@ -1077,7 +1087,8 @@ class CleanupService:
         self._c.disable_entities(ids)
         # in the entry at once: Undo after a cut-short run enables them again
         deleted["dead"] = ids
-        await self._c.store.async_flush()  # on disk before anything is deleted
+        if not await self._c.store.async_flush():  # on disk before anything is deleted
+            raise HomeAssistantError("not_saved")
         if left := await database.async_purge_entities(self._c.hass, ids, 0):
             self._note_purge_left(errors, left)
         await database.async_clear_statistics(self._c.hass, ids)

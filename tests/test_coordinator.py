@@ -319,9 +319,9 @@ async def test_running_marker_around_changes(hass: HomeAssistant) -> None:
     seen: list[str] = []
     original = store.async_mark_running
 
-    async def _mark(action, details):  # noqa: ANN001, ANN202 - spy
+    async def _mark(action, details, **how):  # noqa: ANN001, ANN202 - spy
         seen.append(action)
-        await original(action, details)
+        await original(action, details, **how)
 
     with patch.object(store, "async_mark_running", _mark):
         await coordinator.async_clean(["orphans"])

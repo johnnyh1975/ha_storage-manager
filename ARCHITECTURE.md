@@ -82,7 +82,7 @@ The parts of the way to the recorder database:
 | Running note | `store.async_mark_running` | After a restart in the middle, the activity still has the entry with its Undo |
 | Activity | `store.log` | Says what went, and offers Undo |
 
-**The emergency path**, when the disk is nearly full, has no room for a backup or an Undo file. It keeps the space and integrity steps, deletes in small steps, and needs a confirmation of its own.
+**The emergency path**, when the disk is nearly full, has no room for a backup or an Undo file. It keeps the space and integrity steps, deletes in small steps, and needs a confirmation of its own. It and the runs by the clock go on when the running note cannot be saved; a change with an Undo file stops then, before the first row.
 
 **The deletion itself** goes one of two ways:
 

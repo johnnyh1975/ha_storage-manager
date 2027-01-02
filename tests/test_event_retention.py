@@ -15,13 +15,13 @@ from pytest_homeassistant_custom_component.components.recorder.common import (
 )
 from sqlalchemy import text
 
-from custom_components.storage_manager import database
+from custom_components.storage_manager import database, undo
 from custom_components.storage_manager import safety as safety_mod
 from custom_components.storage_manager.const import DOMAIN
 from custom_components.storage_manager.store import ManagerData
 
 from .conftest import setup_entry
-from .helpers import _event_rows, _ws
+from .helpers import _event_rows, _ws, full_disk
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
@@ -271,3 +271,15 @@ async def test_a_rule_asked_for_while_the_entry_unloads_says_so(hass: HomeAssist
         coordinator.lock.closing = False
     assert err.value.translation_key == "not_loaded"
     assert coordinator.store.data.event_retention == {}
+
+
+async def test_no_rule_whose_undo_cannot_be_noted(hass: HomeAssistant) -> None:
+    """Asked before the rule is set: else the night would delete without an Undo."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    await _fire(hass)
+    with full_disk(), pytest.raises(HomeAssistantError, match="not_saved"):
+        await coordinator.event_retention.async_set("noisy_event", 3)
+    rows = get_instance(hass).async_add_executor_job(_event_rows, hass, "noisy_event")
+    assert await rows == 4
+    assert coordinator.store.data.event_retention == {}
+    assert not list(undo.undo_dir(hass.config.config_dir).glob("*"))

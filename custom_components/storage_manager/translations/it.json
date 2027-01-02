@@ -328,6 +328,9 @@
     "recorder_stopped": {
       "message": "Il recorder di Home Assistant si è fermato. Nel database non viene più cambiato nulla; riavvia Home Assistant."
     },
+    "not_saved": {
+      "message": "Storage Manager non è riuscito a salvare le proprie note, perché il disco è pieno o non è scrivibile. Senza di esse l'annullamento non sarebbe affidabile, quindi si è fermato prima di eliminare o scrivere altro nel database. Libera un po' di spazio e riprova."
+    },
     "recorder_stuck": {
       "message": "Il recorder di Home Assistant non riesce a salvare i suoi ultimi valori. Nel database non viene più cambiato nulla; riavvia Home Assistant. Il motivo è nel suo registro."
     },

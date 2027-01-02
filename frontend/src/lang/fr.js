@@ -685,6 +685,7 @@ export const fr = {
   err_orphans_not_ready: "Home Assistant démarre encore : les entités des intégrations en cours de chargement sembleraient supprimées. Réessayez une fois le démarrage terminé.",
   err_recorder_stopped: "Le recorder de Home Assistant s'est arrêté. Plus rien n'est modifié dans la base de données ; redémarrez Home Assistant.",
   err_recorder_stuck: "Le recorder de Home Assistant ne peut pas enregistrer ses dernières valeurs. Plus rien n'est modifié dans la base de données ; redémarrez Home Assistant. Son journal en donne la raison.",
+  err_not_saved: "Storage Manager n'a pas pu enregistrer ses propres notes, car le disque est plein ou n'est pas accessible en écriture. Sans elles, l'annulation ne serait pas fiable ; il s'est donc arrêté avant de supprimer ou d'écrire quoi que ce soit d'autre dans la base de données. Libérez de la place et réessayez.",
   err_busy: "Une autre modification est en cours. Réessayez quand elle sera terminée ; rien n'a été supprimé.",
   err_not_loaded: "Storage Manager est en train de se recharger. Réessayez dans un instant ; rien n'a été supprimé.",
   err_move_interrupted: "Ce transfert a été interrompu par un redémarrage avant de savoir s'il avait été écrit. Annuler remettrait les anciennes heures à côté de celles transférées : ce n'est donc pas proposé ici. Vérifiez les deux statistiques sous {tools} → Statistiques.",

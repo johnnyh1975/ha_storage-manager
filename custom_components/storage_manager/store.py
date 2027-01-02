@@ -6,12 +6,16 @@ from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+import logging
 import time
 from typing import Any, NotRequired, TypedDict
 
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
+from homeassistant.util.file import WriteError
+from homeassistant.util.json import SerializationError
 
 from . import advisor
 from .analysis_types import Analysis
@@ -30,6 +34,8 @@ from .const import (
     long_days,
 )
 
+_LOGGER = logging.getLogger(__name__)
+
 # The panel's id for the WebSocket command now running (set in
 # websocket_api._wrap). History entries carry it, so a panel whose answer
 # was lost with a dropped connection can tell whether its action ran.
@@ -39,6 +45,21 @@ USER_ID: ContextVar[str | None] = ContextVar("storage_manager_user_id", default=
 
 SAVE_DELAY = 10
 DB_SAMPLE_MAX_AGE_DAYS = 90
+
+
+async def async_write(store: Store[Any], data: Any) -> bool:
+    """Save ``data`` now; whether that worked, as far as Home Assistant says.
+
+    Before 2027.1 it only logs a failed write (a full disk), and this is always
+    True. From then on it raises: here that becomes an answer, so that each
+    caller decides whether its work may go on without the file.
+    """
+    try:
+        await store.async_save(data)
+    except (SerializationError, WriteError) as err:
+        _LOGGER.error("Error writing config for %s: %s", store.key, err)
+        return False
+    return True
 
 
 def _entries(value: Any) -> list[LogEntry]:
@@ -1334,32 +1355,51 @@ class ManagerStore:
             self._analysis_due = now + ANALYSIS_SAVE_DELAY
             self._analysis_store.async_delay_save(self._analysis, ANALYSIS_SAVE_DELAY)
 
-    async def async_save(self) -> None:
-        """Save the small part now."""
-        if self._closed:
-            return
-        await self._store.async_save(self._main())
+    async def async_save(self) -> bool:
+        """Save the small part now; False when it could not be written.
 
-    async def async_flush(self) -> None:
-        """Write both files now (unload, reload): no delayed write stays behind.
+        What is in memory counts on, and another save follows soon: a full disk
+        must not stop what frees it. What may not go on without the file asks
+        with ``async_save_or_stop``.
+        """
+        if self._closed:
+            return True
+        saved = await async_write(self._store, self._main())
+        if not saved:
+            self.schedule_save()
+        return saved
+
+    async def async_save_or_stop(self) -> None:
+        """Save the small part now, or raise: for what needs a way back on disk."""
+        if not await self.async_save():
+            raise HomeAssistantError("not_saved")
+
+    async def async_flush(self) -> bool:
+        """Write both files now: no delayed write stays behind.
+
+        False when the small part, with the activity and what Undo needs, could
+        not be written. The analysis can be made again.
 
         A reload loads the files again; a pending analysis write of the old
         instance would otherwise come later and overwrite newer data.
         """
         if self._closed:
-            return
-        await self._store.async_save(self._main())
-        await self._analysis_store.async_save(self._analysis())
+            return True
+        saved = await self.async_save()
+        if not await async_write(self._analysis_store, self._analysis()):
+            self._analysis_dirty = True
+        return saved
 
     async def async_close(self) -> None:
         """Write both files and take no more writes (unload).
 
         Closed first: a change scheduled while the flush awaits would write
-        later and overwrite what the next instance saved.
+        later and overwrite what the next instance saved. A disk that is full
+        must not keep the entry from unloading.
         """
         self._closed = True
-        await self._store.async_save(self._main())
-        await self._analysis_store.async_save(self._analysis())
+        await async_write(self._store, self._main())
+        await async_write(self._analysis_store, self._analysis())
 
     @property
     def closed(self) -> bool:
@@ -1371,8 +1411,14 @@ class ManagerStore:
         await self._store.async_remove()
         await self._analysis_store.async_remove()
 
-    async def async_mark_running(self, action: str, details: dict[str, Any]) -> None:
-        """Note a database change before it starts (saved at once)."""
+    async def async_mark_running(
+        self, action: str, details: dict[str, Any], *, or_stop: bool = False
+    ) -> None:
+        """Note a database change before it starts (saved at once).
+
+        ``or_stop``: the change has an Undo that only this note leads to after a
+        crash. When it cannot be written, raise before anything is changed.
+        """
         self.data.running = {
             "action": action,
             "started": dt_util.utcnow().isoformat(),
@@ -1380,7 +1426,9 @@ class ManagerStore:
         }
         if request_id := REQUEST_ID.get():
             self.data.running["request_id"] = request_id
-        await self.async_save()
+        if not await self.async_save() and or_stop:
+            self.data.running = None
+            raise HomeAssistantError("not_saved")
 
     @asynccontextmanager
     async def async_scheduled(
@@ -1552,8 +1600,6 @@ class ManagerStore:
             # ten seconds later (its running note is already cleared)
             if not self._closed:
                 # a write task now: a delayed write (even "0 s") waits behind one pending
-                self._store.hass.async_create_task(
-                    self._store.async_save(self._main()), eager_start=True
-                )
+                self._store.hass.async_create_task(self.async_save(), eager_start=True)
         else:
             self.schedule_save()

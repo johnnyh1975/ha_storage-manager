@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from typing import Any
+from unittest.mock import patch
 
 from homeassistant.components.recorder.models import StatisticMeanType
 from homeassistant.components.recorder.statistics import async_add_external_statistics
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.recorder import session_scope
+from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
+from homeassistant.util.file import WriteError
 from pytest_homeassistant_custom_component.components.recorder.common import (
     async_wait_recording_done,
 )
@@ -30,6 +35,27 @@ async def _ws(client, payload, _ids=[0]):  # noqa: B006 - simple counter
         msg = await client.receive_json()
         if msg.get("id") == _ids[0] and msg["type"] == "result":
             return msg
+
+
+@contextmanager
+def full_disk(after: int = 0) -> Iterator[list[str]]:
+    """Saving our files fails as from Home Assistant 2027.1 on, whichever version runs here.
+
+    ``after``: so many saves still go through. Yields the keys of those that failed.
+    """
+    real, failed, left = Store.async_save, [], [after]
+
+    async def save(self: Store[Any], data: Any) -> None:
+        if not self.key.startswith("storage_manager"):
+            return await real(self, data)
+        if left[0] > 0:
+            left[0] -= 1
+            return await real(self, data)
+        failed.append(self.key)
+        raise WriteError("No space left on device")
+
+    with patch.object(Store, "async_save", save):
+        yield failed
 
 
 async def _seed(hass: HomeAssistant) -> None:

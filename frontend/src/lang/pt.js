@@ -686,6 +686,7 @@ export const pt = {
   err_orphans_not_ready: "O Home Assistant ainda está a iniciar: as entidades das integrações a carregar pareceriam eliminadas. Tente novamente quando tiver iniciado.",
   err_recorder_stopped: "O recorder do Home Assistant parou. Nada mais é alterado na base de dados; reinicie o Home Assistant.",
   err_recorder_stuck: "O recorder do Home Assistant não consegue guardar os últimos valores. Nada mais é alterado na base de dados; reinicie o Home Assistant. O motivo está no registo dele.",
+  err_not_saved: "O Storage Manager não conseguiu guardar as suas próprias notas, porque o disco está cheio ou não permite escrita. Sem elas não haveria uma forma fiável de anular, por isso parou antes de eliminar ou escrever mais alguma coisa na base de dados. Liberte algum espaço e tente de novo.",
   err_busy: "Já está a decorrer outra alteração. Tente de novo quando terminar; nada foi eliminado.",
   err_not_loaded: "O Storage Manager está a recarregar. Tente de novo dentro de momentos; nada foi eliminado.",
   err_move_interrupted: "Esta transferência foi interrompida por um reinício antes de se saber se tinha sido escrita. Anular voltaria a pôr as horas antigas ao lado das transferidas, por isso não é oferecido aqui. Verifique ambas as estatísticas em {tools} → Estatísticas.",
