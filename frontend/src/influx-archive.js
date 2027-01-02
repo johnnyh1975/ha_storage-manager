@@ -164,8 +164,14 @@ export const InfluxArchive = (Base) =>
       const t = this.t;
       const bad = a.on && (a.error || a.problems);
       return this._section("influx-archive", {
-        title: t("arch_title"), fold: true, open: !!(a.on || a.running), badge: bad ? html`<span class="tag warn">${t("influx_problem")}</span>` : nothing,
-        meta: a.on ? nothing : html`<span class="muted small">${t("arch_off_state")}</span>`,
+        title: t("arch_title"),
+        icon: "mdi:archive-arrow-down-outline",
+        sub: bad ? t("influx_problem") : a.on ? this._archiveSaid(a) : t("long_archive"),
+        value: a.on ? "" : t("arch_off_state"),
+        warn: !!bad,
+        fold: true,
+        open: !!(bad || a.running),
+        state: bad ? "look" : "",
       }, () => this._archiveBody(a));
     }
 

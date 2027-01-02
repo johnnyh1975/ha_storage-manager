@@ -79,13 +79,23 @@ async function noOverflow(page, where) {
     const limit = window.innerWidth + 1;
     const out = [];
     for (const el of root.querySelectorAll("*")) {
-      if (el.closest("nav.tabs, nav.jumpbar")) continue;
+      if (el.closest("nav.tabs")) continue;
       const box = el.getBoundingClientRect();
       if (box.width > 0 && box.right > limit) out.push(`${el.tagName.toLowerCase()}.${el.className}`);
     }
     return out.slice(0, 5);
   });
   assert.deepEqual(wide, [], `${where}: wider than the screen`);
+}
+
+/** Go to a folded line, as a jump from elsewhere does: it opens. */
+const unfold = (page, key) => page.evaluate((k) => document.querySelector("storage-manager-panel")._goTo(k), key);
+
+/** All entities with their filters: a view of the list, on a phone first behind its button. */
+async function allEntities(panel) {
+  const more = panel.locator(".big-all");
+  if (await more.count()) await more.click();
+  await panel.locator("#sec-entities .segmented button").nth(2).click();
 }
 
 async function tab(page, panel, name) {
@@ -235,7 +245,7 @@ describe("the draft bar on a phone", () => {
     const { page, panel, errors, close } = await open("de", "phone");
     try {
       await tab(page, panel, "database");
-      await panel.locator("#sec-entities .segmented button").nth(2).click();
+      await allEntities(panel);
       await page.evaluate(() => { const p = document.querySelector("storage-manager-panel"); p._setValue([p._entities.rows[0]], "drop"); });
       const bar = panel.locator(".draftbar");
       await bar.waitFor();
@@ -881,9 +891,18 @@ for (const lang of ["en", "de"]) {
         try {
           await tab(page, panel, "database");
           const views = panel.locator("#sec-entities .segmented button");
+          if (viewport === "phone") {
+            assert.equal(await panel.locator("#sec-entities .big-row").count(), 5, "the biggest few");
+            await panel.locator(".big-row").first().click();
+            await panel.locator(".sheet .kpis").first().waitFor();
+            await page.keyboard.press("Escape");
+            await panel.locator(".sheet").waitFor({ state: "detached" });
+            await panel.locator(".big-all").click();
+          } else {
+            await views.nth(0).click();
+            assert.ok(await panel.locator("table").count(), "top causes: table");
+          }
           assert.equal(await views.count(), 3, "database: three views of the entity list");
-          await views.nth(0).click();
-          assert.ok(await panel.locator("table").count(), "top causes: table");
           assert.ok(await panel.locator("#sec-fill svg.treemap").count(), "the map of what fills the database");
           await views.nth(1).click();
           await page.waitForTimeout(150);
@@ -911,6 +930,7 @@ for (const lang of ["en", "de"]) {
           await page.waitForTimeout(100);
           assert.equal(await panel.locator(".sheet").count(), 0, "Escape closes the detail sheet");
 
+          await panel.locator("#sec-effect .chart-more").click();
           await panel.locator(".window-bar button.chip").first().click();
           await panel.locator(".card.window-result").waitFor();
           await noOverflow(page, "time window");
@@ -924,7 +944,7 @@ for (const lang of ["en", "de"]) {
         const { page, panel, errors, close } = await open(lang, viewport);
         try {
           await tab(page, panel, "database");
-          await panel.locator("#sec-entities .segmented button").nth(2).click();
+          await allEntities(panel);
           await panel.locator("table select, .table select").first().selectOption("drop");
           // less than before: the preview comes at once, nothing is planned
           await panel.locator(".dialog").waitFor();
@@ -1030,7 +1050,7 @@ for (const lang of ["en", "de"]) {
         try {
           await tab(page, panel, "database");
           assert.equal(await panel.locator("#sec-events .list-row").count(), 0, "events start folded");
-          await panel.locator("nav.jumpbar button", { hasText: lang === "de" ? "Ereignisse" : "Events" }).click();
+          await page.evaluate(() => { document.querySelector("storage-manager-panel")._goTo("events"); });
           await panel.locator("#sec-events .list-row").first().waitFor();
           assert.ok(await panel.locator("#sec-events .list-row .tag.warn").count(), "still recorded");
           assert.equal(
@@ -1071,7 +1091,9 @@ for (const lang of ["en", "de"]) {
         try {
           await tab(page, panel, "database");
           const toggle = panel.locator("#sec-health .fold-toggle");
-          assert.equal(await toggle.getAttribute("aria-expanded"), "true", "open while a check needs a look");
+          assert.equal(await toggle.getAttribute("aria-expanded"), "false", "a line that says what needs a look");
+          assert.match(await panel.locator(".db-look").textContent(), /44/);
+          await toggle.click();
           await toggle.click();
           assert.equal(await toggle.getAttribute("aria-expanded"), "false");
           await page.evaluate(() => {
@@ -1359,7 +1381,7 @@ for (const lang of ["en", "de"]) {
         const { page, panel, errors, close } = await open(lang, viewport, "&disabled=1");
         try {
           await tab(page, panel, "database");
-          await panel.locator("#sec-entities .segmented button").nth(2).click();
+          await allEntities(panel);
           const banner = panel.locator(".banner", { hasText: "⚠" });
           await banner.waitFor();
           assert.ok((await banner.textContent()).includes(lang === "de" ? "Eine deaktivierte Entität" : "One disabled entity"));
@@ -1541,11 +1563,11 @@ for (const lang of ["en", "de"]) {
           assert.equal(await views.nth(2).getAttribute("aria-selected"), "true", "database size opens all entities");
           assert.equal(await orphans.getAttribute("aria-pressed"), "false", "earlier filters are cleared");
 
-          // the folded parts come before the long entity list
+          // what fills it comes first, then by entity, then over time
           const order = await page.evaluate(() =>
-            [...document.querySelector("storage-manager-panel").shadowRoot.querySelectorAll("section.card")].map((x) => x.id)
+            [...document.querySelector("storage-manager-panel").shadowRoot.querySelectorAll("section.card")].map((x) => x.id).filter(Boolean)
           );
-          assert.equal(order[order.length - 1], "sec-entities", `entity list last: ${order}`);
+          assert.deepEqual(order.slice(0, 4), ["sec-fill", "sec-entities", "sec-effect", "sec-heat"]);
           assert.deepEqual(errors, []);
         } finally {
           await close();
@@ -1567,6 +1589,7 @@ for (const lang of ["en", "de"]) {
           await page.waitForTimeout(200);
           assert.equal(await panel.locator("#sec-fill g.tm").nth(1).getAttribute("aria-pressed"), "true", "Space picks a device");
 
+          await panel.locator("#sec-effect .chart-more").click();
           await panel.locator(".window-bar button.chip").last().click();
           const form = panel.locator("form.window-form");
           await form.waitFor();
@@ -1678,6 +1701,7 @@ describe("statistics lead to actions (1.9)", () => {
     const { page, panel, errors, close } = await open("en", "desktop", "&checks=1");
     try {
       await tab(page, panel, "database");
+      await unfold(page, "health");
       const health = panel.locator("#sec-health");
       await health.locator(".check.warning", { hasText: "Who writes so much?" }).waitFor();
       // the heavy writer is adjusted where its retention is set
@@ -1726,6 +1750,7 @@ describe("statistics lead to actions (1.9)", () => {
       const { page, panel, errors, close } = await open("en", "desktop", `&purge=${reason}`);
       try {
         await tab(page, panel, "database");
+        await unfold(page, "health");
         const health = panel.locator("#sec-health");
         const own = health.locator(".hs-part.warning", { hasText: "Old history is left behind" });
         await own.waitFor();
@@ -1741,6 +1766,7 @@ describe("statistics lead to actions (1.9)", () => {
           for (const theme of ["", "&theme=dark"]) {
             const look = await open("de", "phone", `&purge=offline${theme}`);
             await tab(look.page, look.panel, "database");
+            await unfold(look.page, "health");
             await look.panel.locator("#sec-health .checks-more").click();
             assert.deepEqual(await axe(look.page, "#sec-health"), [], `axe on the health card ${theme}`);
             await look.close();
@@ -1764,6 +1790,7 @@ describe("statistics lead to actions (1.9)", () => {
     const { page, panel, errors, close } = await open("en", "phone");
     try {
       await tab(page, panel, "database");
+      await unfold(page, "health");
       const health = panel.locator("#sec-health");
       const tiles = async () => (await health.locator(".hs-tiles .copy-tile").allTextContents()).map((x) => x.replace(/\s+/g, " ").trim());
       // the gap in the statistics has a card of its own, so it counts as one
@@ -1780,8 +1807,7 @@ describe("statistics lead to actions (1.9)", () => {
         el._state.setHealth(next);
       }, values);
       await set({});
-      await until(() => health.locator(".hs-tiles").count(), 0, "all is well: folded");
-      await health.locator(".fold-toggle").click();
+      await until(() => panel.locator(".all-settings #sec-health").count(), 1, "all is well: one line among the others");
       assert.deepEqual(await tiles(), ["6 checks, all is well"]);
       assert.match(await health.locator(".hs-intro").textContent(), /Nothing to do right now/);
       assert.match(await health.locator(".checks-more").textContent(), /See all 6 checks/);
@@ -2054,6 +2080,7 @@ describe("the last gaps and the smaller points (1.10)", () => {
     const { page, panel, errors, close } = await open("en", "desktop", "&checks=1");
     try {
       await tab(page, panel, "database");
+      await unfold(page, "health");
       const health = panel.locator("#sec-health");
       await health.locator(".check.warning .btn", { hasText: "Restart" }).click();
       await panel.locator(".dialog .actions button.primary").click();
@@ -4249,6 +4276,177 @@ describe("2.0: Home Assistant's own measurement after the analysis", () => {
   });
 });
 
+describe("2.3: the Database tab in order, and the page for long-term data", () => {
+  const connect = (page) => page.evaluate(async () => {
+    const host = document.querySelector("storage-manager-panel");
+    await host._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
+    await host._loadInflux(true);
+  });
+  const place = (page) => page.evaluate(() => {
+    const host = document.querySelector("storage-manager-panel");
+    return [host._tab, host._page, location.hash, host.renderRoot.activeElement?.id];
+  });
+
+  for (const viewport of ["phone", "desktop"])
+    test(`what needs a look on top, the lines to the rest at the end (${viewport})`, async () => {
+      const { page, panel, errors, close } = await open("en", viewport);
+      try {
+        await tab(page, panel, "database");
+        await panel.locator("#sec-heat").waitFor();
+        const ids = () => page.evaluate(() => [...document.querySelector("storage-manager-panel").renderRoot.querySelectorAll("main section[id], main #to-longterm, main .obsolete, main .db-head")].map((x) => x.id || x.classList[0] + x.classList[1]));
+        const all = await ids();
+        const at = (id) => all.findIndex((x) => x.includes(id));
+        for (const [a, b] of [["sec-health", "db-head"], ["sec-fill", "sec-entities"], ["sec-entities", "sec-effect"], ["sec-effect", "sec-heat"], ["sec-heat", "sec-rescue"], ["sec-rescue", "to-longterm"]])
+          assert.ok(at(a) >= 0 && at(a) < at(b), `${a} before ${b}: ${all}`);
+        // nothing to look at: the same checks are one line at the end, a gap in the statistics is still named
+        await page.evaluate(() => {
+          const host = document.querySelector("storage-manager-panel");
+          const next = structuredClone(host._health);
+          for (const c of next.database.checks) Object.assign(c, c.key === "statistics" ? { status: "info", values: { count: 0, items: [], gaps: c.values.gaps } } : { status: "ok", values: {} });
+          next.database.status = "ok";
+          host._state.setHealth(next);
+        });
+        await until(() => panel.locator(".db-look").count(), 0, "no finding on top");
+        assert.match(await panel.locator(".all-settings #sec-health").textContent(), /Gap in the statistics: 5 hours/);
+        assert.deepEqual(errors, []);
+      } finally {
+        await close();
+      }
+    });
+
+  test("outdated rows: what happens to them, and no deleting in a damaged database", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await page.evaluate(() => Object.assign(window.__fixtures.overview.data.database, { obsolete: { states: 5000, events: 20, bytes: 9e6, keep_days: 10 } }));
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._loadOverview());
+      await tab(page, panel, "database");
+      const line = panel.locator(".obsolete");
+      assert.match(await line.textContent(), /5,020.*older than 10 days.*next nightly cleanup/s);
+      assert.equal(await line.locator(".warn-text").count(), 0);
+      assert.ok(await line.locator("button").isEnabled());
+      await page.evaluate(async () => {
+        const data = window.__fixtures.overview.data;
+        data.recorder.effective_settings = { ...data.recorder.effective_settings, auto_purge: false };
+        await document.querySelector("storage-manager-panel")._loadOverview();
+      });
+      assert.match(await line.locator(".warn-text").textContent(), /nightly cleanup is off/);
+      await page.evaluate(async () => {
+        window.__fixtures.overview.data.database.integrity = { ...window.__fixtures.overview.data.database.integrity, result: "corrupt" };
+        await document.querySelector("storage-manager-panel")._loadOverview();
+      });
+      assert.ok(await line.locator("button").isDisabled(), "no cleanup in a damaged database");
+      assert.ok(await panel.locator(".orphan-line .btn.danger").isDisabled(), "nor of the deleted entities");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("on a phone the map leads to the rule of an integration and to a device's entities", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      const fill = panel.locator("#sec-fill");
+      assert.ok((await fill.locator("svg.treemap").boundingBox()).height < 260, "flat enough to see the list with it");
+      // the list names the colours of the map
+      const same = await page.evaluate(() => {
+        const root = document.querySelector("storage-manager-panel").renderRoot;
+        const paint = (el, what) => getComputedStyle(el)[what];
+        return [paint(root.querySelector("#sec-fill .fill-dot"), "backgroundColor"), paint(root.querySelector("#sec-fill g.tm rect"), "fill")];
+      });
+      assert.equal(same[0], same[1]);
+      const few = await fill.locator(".fill-top li").count();
+      await fill.locator(".chart-more").click();
+      assert.ok((await fill.locator(".fill-top li").count()) > few, "the small ones too");
+      await fill.locator(".fill-top button").first().click();
+      await fill.locator(".fill-ents li").first().waitFor();
+      assert.ok(await fill.locator(".group-rule, .rule-line, select").count(), "the rule for the integration");
+      assert.ok(await fill.locator(".fill-ents select").count(), "how long each entity stays");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("jumps and links open the page, Back and its own way out leave it", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      await connect(page);
+      await panel.locator("#to-longterm").click();
+      await panel.locator("#sec-influx").waitFor();
+      assert.deepEqual(await place(page), ["database", "longterm", "#longterm", "longterm-title"]);
+      assert.equal(await panel.locator('nav.tabs [aria-current="page"]').textContent(), "Database");
+      assert.equal(await panel.locator("#sec-fill").count(), 0);
+      await page.goBack();
+      await panel.locator("#sec-fill").waitFor();
+      assert.deepEqual((await place(page)).slice(0, 3), ["database", "", "#database"]);
+      await page.goForward();
+      await panel.locator("#sec-influx").waitFor();
+      await panel.locator(".page-back").click();
+      assert.deepEqual(await place(page), ["database", "", "#database", "to-longterm"], "back at the line it came from");
+
+      // from any other area, each to its own line, which opens
+      await page.evaluate(() => { window.__grafana = { ...window.__grafana, influx: true }; });
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._loadGrafana());
+      for (const key of ["influx", "influx-archive", "grafana", "influx-copy", "influx-setup", "influx-list"]) {
+        await tab(page, panel, "rules");
+        await page.evaluate((k) => document.querySelector("storage-manager-panel")._goTo(k), key);
+        assert.deepEqual(await place(page), ["database", "longterm", "#longterm", `sec-${key}`]);
+        if (key !== "influx") assert.equal(await panel.locator(`#sec-${key} .fold-toggle`).first().getAttribute("aria-expanded"), "true", key);
+      }
+      // and those of the Database tab lead back from the page
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._goTo("health"));
+      assert.deepEqual(await place(page), ["database", "", "#database", "sec-health"]);
+      assert.ok(await panel.locator("#sec-health .hs-part").count(), "opened");
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("trouble with the long-term data shows in its line", async () => {
+    const { page, panel, errors, close } = await open("en", "phone");
+    try {
+      await tab(page, panel, "database");
+      const line = panel.locator("#to-longterm");
+      assert.match(await line.textContent(), /Keep values for years/);
+      await connect(page);
+      assert.match(await line.textContent(), /InfluxDB/);
+      assert.equal(await line.locator(".warn-text").count(), 0);
+      await page.evaluate(async () => {
+        window.__influx.server.error = "unreachable";
+        await document.querySelector("storage-manager-panel")._loadInflux();
+      });
+      assert.match(await line.locator(".warn-text").textContent(), /InfluxDB: Problem/);
+      assert.deepEqual(errors, []);
+    } finally {
+      await close();
+    }
+  });
+
+  for (const viewport of ["phone", "desktop"])
+    test(`the page reads well, light and dark (${viewport})`, async () => {
+      for (const theme of ["light", "dark"]) {
+        const { page, panel, errors, close } = await open("de", viewport, `&theme=${theme}`);
+        try {
+          await tab(page, panel, "database");
+          await page.addScriptTag({ content: AXE });
+          assert.deepEqual(await axe(page, "main"), [], `the tab ${theme}`);
+          await connect(page);
+          await page.evaluate(() => document.querySelector("storage-manager-panel")._openLongterm());
+          assert.deepEqual(await axe(page, "main"), [], `folded ${theme}`);
+          await page.evaluate(() => window.__longterm());
+          assert.deepEqual(await axe(page, "main"), [], `open ${theme}`);
+          await noOverflow(page, `long-term ${theme}`);
+          assert.deepEqual(errors, []);
+        } finally {
+          await close();
+        }
+      }
+    });
+});
+
 describe("2.0: when is data written", () => {
   test("a week by 24 hours, the busiest hour marked; a field shows who wrote then", async () => {
     const { page, panel, errors, close } = await open("en", "desktop");
@@ -4263,6 +4461,7 @@ describe("2.0: when is data written", () => {
       // named in Home Assistant's time zone (UTC here), like the grid, whatever the browser's
       const clock = await page.evaluate((ts) => new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit", timeZone: "UTC" }).format(new Date(ts * 1000)), peak);
       assert.ok((await heat.locator("svg").getAttribute("aria-label")).includes(`Most at Sat, Dec 12, ${clock}`), clock);
+      await heat.locator(".chart-more").click();
       await heat.locator("button", { hasText: "Who wrote in the busiest hour?" }).click();
       await page.waitForTimeout(200);
       let asked = await page.evaluate(() => window.__calls.filter((c) => c.type === "storage_manager/writers").pop());
@@ -4285,6 +4484,7 @@ describe("2.0: the statistics check and a statistic to its successor", () => {
     const { page, panel, errors, close } = await open("en", "desktop");
     try {
       await tab(page, panel, "database");
+      await unfold(page, "health");
       const row = panel.locator("#sec-health .hs-part.warning", { hasText: "sensor.old_energy_meter" });
       await row.waitFor();
       const text = await row.textContent();
@@ -5716,11 +5916,11 @@ describe("2.1: full review", () => {
       const shot = async (name) => process.env.SHOTS && page.screenshot({ path: `${process.env.SHOTS}/${name}.png` });
       await tab(page, panel, "database");
       await page.addScriptTag({ content: AXE });
-      // an offer that takes one line until it is opened; the jump bar opens it
+      // an offer that takes one line until it is opened
       const section = panel.locator("#sec-influx");
-      await section.waitFor();
-      assert.equal(await section.locator(".setup-main").count(), 0);
-      await panel.locator(".jumpbar button", { hasText: "InfluxDB" }).click();
+      await panel.locator("#to-longterm").waitFor();
+      assert.equal(await section.count(), 0);
+      await page.evaluate(() => window.__longterm());
       const main = section.locator(".setup-main");
       await main.waitFor();
       assert.match(await section.textContent(), /for years.*Use the app that is there.*InfluxDB app · running · with a sign-in.*optional.*Without Grafana.*not from InfluxDB/s);
@@ -5779,8 +5979,6 @@ describe("2.1: full review", () => {
       const set = (change) => page.evaluate((c) => {
         const s = window.__influx;
         window.__influx = { ...s, server: { ...s.server, ...c.server }, copy: { ...s.copy, ...c.copy }, choice: { ...s.choice, ...c.choice }, restart: !!c.restart };
-        const root = document.querySelector("storage-manager-panel").renderRoot;
-        for (const fold of root.querySelectorAll("#sec-influx .influx-copy, #sec-influx .influx-setup-facts")) fold.open = true;
         return document.querySelector("storage-manager-panel")._loadOverview();
       }, change);
       await set({ copy: { running: false, progress: null, checked_at: Date.now() / 1000 - 120, hours: 1234567, statistics: 233, first: Date.now() / 1000 - 365 * 86400, since: Date.now() / 1000 - 730 * 86400 } });
@@ -5826,9 +6024,9 @@ describe("2.1: full review", () => {
       });
       await section.getByText("deletes everything here after 30 days").waitFor();
       const text = await section.textContent();
-      assert.match(text, /Connection trouble.*Your own YAML filter.*sensor\.a.*Copy stopped.*Try again/s);
+      assert.match(text, /Connection trouble.*Copy stopped.*Try again.*Your own YAML filter.*sensor\.a/s);
       assert.doesNotMatch(text, /Everything copied/);
-      assert.match(await panel.locator(".jumpbar").textContent(), /InfluxDB\s*Problem/);
+      assert.deepEqual(await page.evaluate(() => document.querySelector("storage-manager-panel")._longtermBad()), ["InfluxDB"]);
       await axe("the problems");
       await section.scrollIntoViewIfNeeded();
       await shot("problems");
@@ -5842,7 +6040,7 @@ describe("2.1: full review", () => {
       await section.locator(".influx-stop").click();
       await dialog.getByRole("button", { name: "Stop copying" }).click();
       await section.locator(".influx-start").waitFor();
-      assert.match(await section.textContent(), /Connected.*Copy long-term statistics: off.*adds the hourly values/s);
+      assert.match(await section.textContent(), /Connected.*Copy long-term statistics\s*off.*adds the hourly values/s);
       await axe("connected, no copy");
       await section.locator(".influx-start").click();
       await until(async () => (await calls("influx_copy")).map((c) => c.on).join(), "false,true", "off and on again");
@@ -5887,7 +6085,7 @@ describe("2.1: full review", () => {
             { ...one, id: "sensor.washer_power", reason: "limit", name: "W", detail: "max-values-per-tag limit exceeded" },
           ] };
           await host._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
-          host._setFold("influx", true);
+          await window.__longterm();
           await host._loadInflux(true);
           await host._loadInfluxList();
           return first;
@@ -5909,9 +6107,9 @@ describe("2.1: full review", () => {
         await rows.nth(1).getByRole("button", { name: /^What helps/ }).click();
         assert.match(await panel.locator(".dialog").textContent(), /In “lx” it came from another program/);
         await page.keyboard.press("Escape");
-        await section.getByRole("searchbox").fill("washer");
+        await section.locator("#sec-influx-list .influx-search").fill("washer");
         assert.equal(await rows.count(), 1);
-        await section.getByRole("searchbox").fill("");
+        await section.locator("#sec-influx-list .influx-search").fill("");
 
         // in the sheet: since when, why, and what to do; then that it arrives again
         await page.evaluate((one) => document.querySelector("storage-manager-panel")._openDetail(one), id);
@@ -5964,7 +6162,7 @@ describe("2.1: full review", () => {
       await tab(page, panel, "database");
       await page.addScriptTag({ content: AXE });
       const calls = (type) => page.evaluate((x) => window.__calls.filter((c) => c.type.endsWith(x)).map(({ type: _type, request_id: _id, ...c }) => c), type);
-      const section = panel.locator("#sec-influx");
+      const section = panel.locator("#sec-influx-list");
       const dialog = panel.locator(".dialog");
       const load = (change = {}) => page.evaluate(async (c) => {
         const host = document.querySelector("storage-manager-panel");
@@ -5986,11 +6184,11 @@ describe("2.1: full review", () => {
       await page.evaluate(async () => {
         const host = document.querySelector("storage-manager-panel");
         await host._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
-        host._setFold("influx", true);
+        await window.__longterm();
         await host._loadInflux(true);
       });
       const chip = (name) => section.locator(".influx-filters .chip", { hasText: new RegExp(`^${name}\\s`) });
-      const text = async () => (await section.locator(".influx-what").textContent()).replace(/\s+/g, " ");
+      const text = async () => (await section.textContent()).replace(/\s+/g, " ");
       const devices = () => section.locator(".dev-head b").allTextContents();
       const row = (name) => section.getByRole("switch", { name, exact: true });
 
@@ -6151,7 +6349,7 @@ describe("2.1: full review", () => {
             await document.querySelector("storage-manager-panel")[n === "influx" ? "_loadInflux" : "_loadGrafana"]();
           }, [name, change]);
         await tab(page, panel, "database");
-        await influx.waitFor();
+        await panel.locator("#to-longterm").waitFor();
 
         // nothing is there: both in one block, InfluxDB as an app and Grafana left out
         const main = influx.locator(".setup-main");
@@ -6159,7 +6357,7 @@ describe("2.1: full review", () => {
         await state("influx", { apps: [], can_install: true, free: 48 * 1024 ** 3 });
         await state("grafana", {});
         assert.equal(await grafana.count(), 0, "it needs InfluxDB first");
-        await panel.locator(".jumpbar button", { hasText: "InfluxDB" }).click();
+        await page.evaluate(() => window.__longterm());
         await main.waitFor();
         assert.match(await influx.textContent(), /Recommended · about 1 GB · no password.*optional.*Without Grafana.*about 3 GB.*Needs about 1 GB, 48 GB are free.*Install and set up/s);
         assert.ok((await way("influx", "app").isChecked()) && (await way("grafana", "none").isChecked()));
@@ -6225,11 +6423,11 @@ describe("2.1: full review", () => {
         // it fails: InfluxDB stays done, the problem stands at Grafana
         await state("grafana", { running: false, job: { before, steps: ["install", "start", "source"], step: "source", error: "grafana_source" } });
         await grafana.waitFor();
-        assert.equal(await influx.locator(".setup-run").count(), 0);
+        assert.equal(await influx.locator(".setup-run").count(), await grafana.locator(".setup-run").count(), "only Grafana's steps are left");
         await until(() => page.evaluate(() => document.querySelector("storage-manager-panel").renderRoot.activeElement?.id), "sec-grafana", "the page goes along to where it ended");
-        assert.match(await panel.locator(".jumpbar button", { hasText: "Grafana" }).textContent(), /Problem/);
+        assert.deepEqual(await page.evaluate(() => document.querySelector("storage-manager-panel")._longtermBad()), ["Grafana"]);
         assert.match(await grafana.textContent(), /does not reach InfluxDB/);
-        assert.equal(await grafana.locator("h3").count(), 0, "its own steps only");
+        assert.equal(await grafana.locator(".setup-run h3").count(), 0, "its own steps only");
         await good("#sec-grafana", "grafana stopped");
         await grafana.locator(".setup-again").click();
         await until(async () => (await calls("grafana_setup")).length, 1, "tried again");
@@ -6253,7 +6451,7 @@ describe("2.1: full review", () => {
 
         // Grafana later, on its own: what it may do in InfluxDB is said before
         await state("grafana", { influx: true });
-        await panel.locator(".jumpbar button", { hasText: "Grafana" }).click();
+        await page.evaluate(() => window.__longterm());
         await grafana.locator(".setup-main").waitFor();
         assert.equal(await grafana.locator("input[value=none]").count(), 0);
         assert.match(await grafana.textContent(), /about 3 GB.*could also write and delete there/s);
@@ -6295,8 +6493,8 @@ describe("2.1: full review", () => {
         // ready: the chart on the page, the dashboard over it, and for one entity
         const ready = { url: "http://a0d7b954-grafana:3000", app: "a0d7b954_grafana", access: "app", source: "My Influx", source_made: false, entity: "kitchen", empty: false, link: null, version: "13.3.0", dashboards: 6, moved: false, error: null };
         await state("grafana", { ready, copy: true });
-        await grafana.locator("iframe.graf-chart").waitFor();
-        assert.match(await grafana.locator("iframe").getAttribute("src"), new RegExp(`^/api/hassio_ingress/page/d-solo/storage_manager\\?var-entity=kitchen&theme=${theme}&panelId=3$`));
+        await influx.locator("iframe.graf-chart").waitFor();
+        assert.match(await influx.locator("iframe.graf-chart").getAttribute("src"), new RegExp(`^/api/hassio_ingress/page/d-solo/storage_manager\\?var-entity=kitchen&theme=${theme}&panelId=3$`));
         await good("#sec-grafana", "grafana ready");
         await grafana.locator(".graf-open").click();
         const view = panel.locator("dialog.graf-view");
@@ -6339,7 +6537,7 @@ describe("2.1: full review", () => {
         assert.match(await grafana.locator(".influx-head").textContent(), /refuses Storage Manager's access.*deleted or changed there/s);
         await state("grafana", { ready: { ...ready, moved: true } });
         assert.match(await grafana.locator(".influx-head.bad").textContent(), /does not show the current data.*still reads from the old one/s);
-        assert.match(await panel.locator(".jumpbar button", { hasText: "Grafana" }).textContent(), /Problem/);
+        assert.deepEqual(await page.evaluate(() => document.querySelector("storage-manager-panel")._longtermBad()), ["Grafana"]);
         await state("grafana", { ready });
         await grafana.locator(".graf-remove").click();
         assert.match(await panel.locator(".dialog").textContent(), /only its own dashboard.*This stays.*The Grafana app.*data source.*all data in InfluxDB/s);
@@ -6359,15 +6557,17 @@ describe("2.1: full review", () => {
       const load = (change) =>
         page.evaluate(async (c) => {
           Object.assign(window.__grafana, c);
-          await document.querySelector("storage-manager-panel")._loadGrafana();
+          const host = document.querySelector("storage-manager-panel");
+          await host._loadInflux();
+          await host._loadGrafana();
         }, change);
       await tab(page, panel, "database");
       await page.addScriptTag({ content: AXE });
-      await panel.locator("#sec-influx").waitFor();
+      await panel.locator("#to-longterm").waitFor();
       const grafana = panel.locator("#sec-grafana");
-      await page.evaluate(() => (window.__influx.connected = true));
+      await page.evaluate(() => document.querySelector("storage-manager-panel")._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: true }));
       await load({ influx: true, supervised: false, copy: true, found: { app: null, can_install: false, free: null, other: null } });
-      await panel.locator(".jumpbar button", { hasText: "Grafana" }).click();
+      await page.evaluate(() => window.__longterm());
       const main = grafana.locator(".setup-main");
       await main.waitFor();
       assert.equal(await grafana.locator("input[type=radio]").count(), 0, "nothing to choose where no app can be installed");
@@ -6506,16 +6706,17 @@ describe("2.1: full review", () => {
         const host = document.querySelector("storage-manager-panel");
         await host._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
         await host._loadInflux(true);
+        await host._openLongterm();
       });
 
-      // folded with "off" while nothing is archived; the first archived entity opens it by itself
+      // folded with "off" while nothing is archived
       const toggle = section.locator(".fold-toggle");
       assert.equal(await toggle.getAttribute("aria-expanded"), "false");
-      if (words) assert.match(await section.textContent(), /Archive history\s*Off/);
+      if (words) assert.match(await section.textContent(), /Archive history.*Off/s);
       await look("folded");
       await load({ "sensor.power": { on: true } });
       await load();
-      await section.locator(".fold-toggle[aria-expanded=true]").waitFor();
+      if (words) assert.doesNotMatch(await section.textContent(), /Off/);
       await load({ "sensor.power": { on: false } });
       await load();
       await section.locator(".fold-toggle[aria-expanded=false]").click();
@@ -6562,7 +6763,7 @@ describe("2.1: full review", () => {
       await dialog.locator(".copy-yes input").check();
       await go.click();
       await until(async () => (await calls("influx_archive_shorten")).at(-1).expect, { "sensor.power": 3, "light.hall": 3 }, "what was shown, with its days");
-      if (words) await section.getByText("Active: Home Assistant keeps 3 days, older values are in the archive").waitFor();
+      if (words) await section.getByText("Active: Home Assistant keeps 3 days, older values are in the archive").first().waitFor();
       else await section.locator(".influx-head").waitFor();
       await look("active");
       assert.equal(await section.locator(".arch-shorten").count(), 0, "nothing left to do");
@@ -6667,7 +6868,7 @@ describe("2.1: full review", () => {
       await dialog.locator(".copy-yes input").check();
       await dialog.locator(".btn.danger").click();
       await until(async () => (await calls("influx_keep")).at(-1).archive, 365, "the time of the archive");
-      await tab(page, panel, "database");
+      await unfold(page, "influx-archive");
 
       // a server that deletes by itself is no archive
       await page.evaluate(() => {
@@ -6700,8 +6901,7 @@ describe("2.1: full review", () => {
           choice: { ...s.choice, own_filter: true }, ...more,
         };
         const host = document.querySelector("storage-manager-panel");
-        host._setFold("influx", true);
-        return host._loadInflux();
+        return host._loadInflux().then(() => host._openLongterm());
       }, { yaml, more });
       const yaml = {
         readable: true, connection: "taken_over", total: 812, sent: 412, gone: ["sensor.sold_last_year"],
@@ -6716,18 +6916,16 @@ describe("2.1: full review", () => {
       const text = (await section.textContent()).replace(/\s+/g, " ");
       assert.match(text, /Connected ?InfluxDB 1\.13\.2/);
       assert.match(text, /Included ?sensor, climate, 1 single one.*Left out ?sensor\.\*_max, 2 single ones.*homeassistant, kept for good/);
-      const setup = section.locator(".influx-setup-facts");
-      const line = async () => (await setup.locator("summary").first().textContent()).replace(/\s+/g, " ").trim();
-      const isOpen = () => setup.evaluate((el) => el.open);
+      const setup = section.locator("#sec-influx-setup");
+      const line = async () => (await setup.locator(".fold-toggle .txt").textContent()).replace(/\s+/g, " ").trim();
+      const isOpen = async () => (await setup.locator(".fold-toggle").getAttribute("aria-expanded")) === "true";
       assert.equal(await line(), "Your setup sensor, climate, 1 single one · 2 notes");
       assert.equal(await isOpen(), true, "something is wrong: open by itself");
       assert.doesNotMatch(text, /All entities named one by one still exist/);
-      const order = await section.evaluate((el) => [".influx-setup-facts", ".influx-what"].map((c) => el.querySelector(c)?.getBoundingClientRect().top));
-      assert.ok(order[0] < order[1], "above the list");
       assert.match(text, /1 entity named there no longer exists: sensor\.sold_last_year.*already taken over the address/);
       assert.match(text, /in one table: ha\..*Precision of the time: ms.*Exceptions.*: 1.*Extra tags.*: 2.*tries again 3 times/);
       assert.doesNotMatch(text, /not sent along/);
-      await section.locator(".influx-setup-facts > summary").scrollIntoViewIfNeeded();
+      await section.locator("#sec-influx-setup .fold-toggle").scrollIntoViewIfNeeded();
       const found = await page.evaluate(async () => {
         const root = document.querySelector("storage-manager-panel").renderRoot;
         const result = await window.axe.run(root.querySelector("#sec-influx"), { resultTypes: ["violations"], rules: { "target-size": { enabled: true } } });
@@ -6743,13 +6941,17 @@ describe("2.1: full review", () => {
       await show({ ...yaml, gone: [], filter: { ...yaml.filter, include: many } });
       await section.getByText("sensor, climate, light, +2, 1 single one · 1 note").waitFor();
       assert.equal(await isOpen(), false);
-      await setup.locator("summary").first().click();
+      await setup.locator(".fold-toggle").click();
       await section.getByText("All entities named one by one still exist.").waitFor();
-      await setup.locator("summary").first().click();
+      await setup.locator(".fold-toggle").click();
+      // notes open it once more; closed with them, it stays closed
       await show(yaml);
       await section.getByText("· 2 notes").waitFor();
+      assert.equal(await isOpen(), true, "something new to look at");
+      await setup.locator(".fold-toggle").click();
+      await show(yaml);
       assert.equal(await isOpen(), false, "closed by the user");
-      await setup.locator("summary").first().click();
+      await setup.locator(".fold-toggle").click();
 
       // only left out; another address in the file; no filter Home Assistant takes; a file nobody can read
       await show({ ...yaml, connection: "other", gone: [], filter: { ...yaml.filter, include: { domains: [], entity_globs: [], entities: [] } }, table: "unit", table_else: "rest", retries: 0 }, { sending: false });
@@ -6777,7 +6979,7 @@ describe("2.1: full review", () => {
       await show({ readable: false });
 
       // the copy is off and folded; it opens by itself while it runs
-      await section.locator(".influx-copy > summary").click();
+      await section.locator("#sec-influx-copy .fold-toggle").click();
       await section.locator(".influx-start").click();
       await section.locator(".influx-flow.running").waitFor();
       assert.deepEqual(errors, []);
@@ -6975,10 +7177,10 @@ describe("2.1: full review", () => {
       await look("#sec-influx-keep", "the time is unknown");
       if (process.env.SHOTS) await section.screenshot({ path: `${process.env.SHOTS}/unknown.png` });
       await tab(page, panel, "database");
-      await host("(h) => h._setFold('influx', true)");
+      await page.evaluate(() => window.__longterm());
       const facts = panel.locator("#sec-influx");
       await facts.locator(".influx-kept", { hasText: "Kept: as set on the server" }).waitFor();
-      assert.match(await facts.locator(".influx-setup-facts .influx-facts").textContent(), /, as set on the server/);
+      assert.match(await facts.locator("#sec-influx-setup .influx-facts").textContent(), /, as set on the server/);
       assert.doesNotMatch(await facts.textContent(), /kept for good/);
       await tab(page, panel, "rules");
       await server({ keeps_known: true });
@@ -6986,7 +7188,7 @@ describe("2.1: full review", () => {
 
       // the InfluxDB section leads here, or says that single values stay
       await tab(page, panel, "database");
-      await host("(h) => h._setFold('influx', true)");
+      await page.evaluate(() => window.__longterm());
       await panel.locator(".influx-kept", { hasText: "Kept: 30 days" }).click();
       await section.waitFor();
       await show({ possible: false });
@@ -7010,7 +7212,7 @@ describe("2.1: full review", () => {
         if (!window.__influx?.connected) await host._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
         const s = window.__influx;
         window.__influx = { ...s, ...c, sparse: { ...s.sparse, ...c.sparse }, server: { ...s.server, ...c.server } };
-        host._setFold("influx", true);
+        await window.__longterm();
         await host._loadInflux();
       }, change);
       const look = async (what) => {
@@ -7052,7 +7254,7 @@ describe("2.1: full review", () => {
       await section.getByText(/Not reachable since/).waitFor();
       assert.match(await text(), /is added by itself afterwards/);
       assert.doesNotMatch(await text(), /does not answer at this address/);
-      assert.match(await panel.locator(".jumpbar").textContent(), /InfluxDB\s*Problem/);
+      assert.deepEqual(await page.evaluate(() => document.querySelector("storage-manager-panel")._longtermBad()), ["InfluxDB"]);
       await look("away");
       const asked = (await calls("influx_status")).length;
       await section.locator(".influx-again").click();
@@ -7092,10 +7294,10 @@ describe("2.1: full review", () => {
           await host._loadInflux();
           await host._loadGrafana();
         }, [influx, grafana]);
-      await panel.locator("#sec-influx").waitFor();
+      await panel.locator("#to-longterm").waitFor();
       // an app Storage Manager cannot sign in to by itself, and which does not run
       await load({ apps: [{ slug: "x_influxdbv2", name: "InfluxDB v2", started: false, alone: false, url: "http://x-influxdbv2:8086" }] });
-      await panel.locator(".jumpbar button", { hasText: "InfluxDB" }).click();
+      await page.evaluate(() => window.__longterm());
       const section = panel.locator("#sec-influx");
       await section.getByRole("button", { name: "App öffnen" }).waitFor();
       const main = section.locator(".setup-main");
@@ -7535,6 +7737,7 @@ describe("2.1: full review", () => {
         window.__influx = (more) => ({ sources: [{ kind: "influx", name: "influx:statistics", size: 0, at, until: at, short: 0, need: 4e6, ...more }] });
         window.__sources = window.__influx();
       });
+      await unfold(page, "rescue");
       await panel.locator("#sec-rescue .rescue-open").click();
       const way = dialog.locator(".rescue-source", { hasText: "Copy in InfluxDB" });
       await way.waitFor();
@@ -7598,6 +7801,7 @@ describe("2.1: full review", () => {
         window.__rescueKey = "right";
       });
       assert.equal(await page.evaluate(() => window.__calls.filter((c) => c.type.endsWith("rescue_sources") && c.backups).length), 0, "the locations are asked only for the choice");
+      await unfold(page, "rescue");
       await panel.locator("#sec-rescue .rescue-open").click();
       const way = dialog.locator("label.rescue-source", { hasText: "With the database: 3" });
       await way.waitFor();
@@ -7680,8 +7884,10 @@ describe("2.1: full review", () => {
       await tab(page, panel, "database");
       const section = panel.locator("#sec-rescue");
       const button = section.locator(".rescue-open");
-      await button.waitFor();
+      await section.locator(".warn-text").waitFor();
       assert.match(await section.textContent(), /Damaged database from[^]*found/);
+      await section.locator(".fold-toggle").click();
+      await button.waitFor();
       assert.match(await section.textContent(), /before: missing/);
       assert.equal(await button.textContent(), "Bring back");
       if (process.env.SHOTS) await section.screenshot({ path: `${process.env.SHOTS}/section.png` });
@@ -8920,6 +9126,7 @@ describe("found in the review before 2.2.0b3", () => {
       await host._ws("influx_connect", { url: "http://192.0.2.10:8086", database: "ha", copy: false });
       await host._loadInflux(true);
       await host._loadArchive();
+      await host._openLongterm();
       // what the next shortening ends with
       const ws = host._ws.bind(host);
       host._ws = async (type, msg, ...more) => {
@@ -9152,10 +9359,11 @@ describe("found in the review before 2.2.0b3", () => {
           return ws(type, ...more);
         };
         await host._loadInflux(true);
+        await host._openLongterm();
       });
-      for (const at of ["#sec-influx-archive", ".influx-what"]) {
+      for (const at of ["#sec-influx-archive", "#sec-influx-list"]) {
         const box = panel.locator(at);
-        if (at.startsWith("#")) await box.locator(".fold-toggle").click();
+        await box.locator(".fold-toggle").click();
         await box.getByText("Storage Manager could not load its data").waitFor();
         assert.equal(await box.locator(".spinner").count(), 0);
         await page.evaluate(() => { window.__down = false; });
@@ -9208,6 +9416,7 @@ describe("found in the review before 2.2.0b3", () => {
       const line = section.locator(".influx-pick .switch-line", { hasText: "mean" });
       await line.locator(".name").click();
       await until(async () => (await calls("influx_archive_switch")).at(-1), ["sensor.mean"], "the archive list");
+      await unfold(page, "influx-list");
       const lamp = page.locator("storage-manager-panel .influx-what .switch-line", { hasText: "lamp" }).first();
       if (!(await lamp.count())) await page.locator("storage-manager-panel .influx-what input[type=search]").fill("lamp");
       await lamp.locator(".name").click();
@@ -9246,6 +9455,7 @@ describe("found in the review before 2.2.0b3", () => {
   const jumps = async (lang, viewport, query) => {
     const opened = await open(lang, viewport, query);
     await tab(opened.page, opened.panel, "database");
+    await unfold(opened.page, "health");
     return { ...opened, part: opened.panel.locator("#sec-health .hs-part.jumps"), asked: (type) => opened.page.evaluate((x) => window.__calls.filter((c) => c.type === x), `storage_manager/${type}`) };
   };
 

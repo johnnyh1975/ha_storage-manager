@@ -304,7 +304,7 @@ The same file holds what the page sets for sending less, below.
 
 ## Archive old history
 
-The database of Home Assistant grows with the single values of a few busy sensors. *Archive history* on the Database page moves the old ones to InfluxDB: Home Assistant keeps the last 1, 3 or 7 days, InfluxDB keeps everything.
+The database of Home Assistant grows with the single values of a few busy sensors. *Archive history* under **Database > Long-term data** moves the old ones to InfluxDB: Home Assistant keeps the last 1, 3 or 7 days, InfluxDB keeps everything.
 
 ![Archiving: choosing entities, the copy confirmed, the question before Home Assistant keeps less, and how it looks afterwards (example data)](images/influxdb-archive.png)
 
@@ -341,7 +341,7 @@ At the end Grafana is asked for values, so that you know they arrive.
 
 **Signing in.** The app takes its documented standard sign-in from inside Home Assistant, once you press the button; no port has to be open. If you replaced that user, or Grafana runs elsewhere, you sign in once. Storage Manager creates a service account named *Storage Manager* with the role Editor and keeps only its token. When you set it up again, the token before is deleted. A token you enter is used for the same and not kept. The one that is kept is stored in Home Assistant's `.storage` folder like other sign-ins, and is left out of the diagnostics and of the saved settings.
 
-**Looking at it.** With the app, the chart is on the Database page, *Open in Grafana* shows the whole dashboard inside Home Assistant, an entity's sheet leads to it with that entity chosen, and *Archive history* links to it as well. A Grafana elsewhere opens in a new tab.
+**Looking at it.** With the app, the chart is on the page **Database > Long-term data**, *Open in Grafana* shows the whole dashboard inside Home Assistant, an entity's sheet leads to it with that entity chosen, and *Archive history* links to it as well. A Grafana elsewhere opens in a new tab.
 
 **What your dashboards show.** Storage Manager reads the queries of your other dashboards every ten minutes at most. An entity they show from Home Assistant's own database counts as in use, like one in a history card. When you shorten the time in InfluxDB, the preview says how many of the entities your dashboards show from there. While Grafana was never read completely, that is unknown and said so: no entity counts as unused then, and the preview says that more may be affected. Without an access of its own Storage Manager cannot read them at all, and Grafana is named among the programs it cannot look into.
 
@@ -349,7 +349,7 @@ At the end Grafana is asked for values, so that you know they arrive.
 
 ### Finding a server in the network
 
-Without a click, only a few known names are asked: the machine of Home Assistant, `influxdb`, `influxdb.local`, `grafana` and `grafana.local`, and for Grafana the machine of InfluxDB. They are asked when the Database page or an entity's sheet is opened and the one looked for is not set up, and only when their address belongs to a private network.
+Without a click, only a few known names are asked: the machine of Home Assistant, `influxdb`, `influxdb.local`, `grafana` and `grafana.local`, and for Grafana the machine of InfluxDB. They are asked when the Database page, its page *Long-term data* or an entity's sheet is opened and the one looked for is not set up, and only when their address belongs to a private network.
 
 *Search the network* tries the 254 addresses around Home Assistant (those that share the first three numbers with its own) at the usual ports: 8086 and 8181 for InfluxDB, 3000 for Grafana. Where something listens, it is asked without a sign-in whether it is InfluxDB or Grafana, which version, and for InfluxDB also whether it needs a sign-in (version 1 by asking for the list of databases, version 2 whether it has a first user). This takes about 5 to 10 seconds. It runs only when you press the button, nothing found is stored, and only addresses of a private network are searched.
 

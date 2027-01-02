@@ -13,6 +13,8 @@ import { BackupsSection } from "./backups-section.js";
 import { BackupSetup } from "./backup-setup.js";
 import { BackupPlan } from "./backup-plan.js";
 import { GrafanaSection } from "./grafana-section.js";
+import { DatabasePage } from "./database-page.js";
+import { LongtermPage } from "./longterm-page.js";
 import { LongtermSetup } from "./longterm-setup.js";
 import { InfluxArchive } from "./influx-archive.js";
 import { InfluxKeep } from "./influx-keep.js";
@@ -47,9 +49,11 @@ const LOADED = versionOf(import.meta.url);
 const TABS = ["overview", "cleanup", "database", "rules", "backups"];
 // links and bookmarks from 1.x keep working
 const ALIASES = { files: "cleanup", settings: "rules" };
+// a page inside an area, with an address of its own
+const PAGES = { longterm: "database" };
 const route = (hash) => {
   const name = ALIASES[hash] || hash;
-  return TABS.includes(name) || name === "activity" ? name : null;
+  return TABS.includes(name) || name === "activity" || PAGES[name] ? name : null;
 };
 // areas that show entity rows (the list, recommendations, event types)
 const ENTITY_TABS = ["overview", "database", "rules", "cleanup"];
@@ -102,13 +106,14 @@ const OWN_STEP = "storageManagerOpen";
 // each section adds its part; what they share is described in panel.d.ts
 const Base = /** @type {typeof import("./panel.js").PanelBase} */ (/** @type {unknown} */ (LitElement));
 
-class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(InfluxKeep(InfluxSection(InfluxList(InfluxRefused(RescueSection(RescueSuccessors(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(KeepList(RulesSection(CleanupSection(ActivitySection(OverviewSection(MeterJumps(DbHealth(HealthSection(DatabaseSection(DeletePreview(Base)))))))))))))))))))))))) {
+class StorageManagerPanel extends DatabasePage(LongtermPage(GrafanaSection(LongtermSetup(InfluxArchive(InfluxKeep(InfluxSection(InfluxList(InfluxRefused(RescueSection(RescueSuccessors(BackupPlan(SmallBackups(BackupSetup(BackupsSection(SettingsCopy(KeepList(RulesSection(CleanupSection(ActivitySection(OverviewSection(MeterJumps(DbHealth(HealthSection(DatabaseSection(DeletePreview(Base)))))))))))))))))))))))))) {
   static properties = {
     hass: { attribute: false },
     narrow: { type: Boolean },
     route: { attribute: false },
     panel: { attribute: false },
     _tab: { state: true },
+    _page: { state: true },
     _whatif: { state: true },
     _unused: { state: true },
     _unusedOpen: { state: true },
@@ -203,7 +208,10 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     /** what all pages share; the getters below read it */
     this._state = new PanelState(this);
     this._window = new TimeWindow(this);
-    this._tab = route(window.location.hash.replace("#", "")) || "overview";
+    const at = route(window.location.hash.replace("#", "")) || "overview";
+    this._tab = PAGES[at] || at;
+    /** the page inside the area, if any */
+    this._page = PAGES[at] ? at : "";
     this._draft = new Map();
     this._selected = new Set();
     this._search = "";
@@ -253,11 +261,11 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     this._hashListener = () => {
       // Back from another area to the address without one: the overview
       const hash = window.location.hash.replace("#", "");
-      const tab = route(hash) || (!hash && window.location.pathname === this._path ? "overview" : undefined);
-      if (!tab || tab === this._tab) return;
+      const at = route(hash) || (!hash && window.location.pathname === this._path ? "overview" : undefined);
+      if (!at || at === (this._page || this._tab)) return;
       this._state.close();
       this._detail = this._grafanaShown = undefined;
-      this._setTab(tab, false);
+      this._setTab(PAGES[at] || at, false, PAGES[at] ? at : "");
     };
     // Back closes what is open first, as on a phone. For that, an open dialog or
     // detail sheet has a step of its own in the browser's history (see updated)
@@ -266,7 +274,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       const had = this._ownStep;
       this._ownStep = !!history.state?.[OWN_STEP];
       const hash = window.location.hash.replace("#", "");
-      if (window.location.pathname !== this._path || (hash ? route(hash) : "overview") !== this._tab) return;
+      if (window.location.pathname !== this._path || (hash ? route(hash) : "overview") !== (this._page || this._tab)) return;
       if (this._grafanaShown || this._dialog || this._detail) {
         this._closeTop();
         this._addStep(); // the sheet under the dialog
@@ -274,10 +282,7 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     };
     window.addEventListener("popstate", this._backListener);
     window.addEventListener("hashchange", this._hashListener);
-    this._resizeListener = () => {
-      this._tabsEdge();
-      this._edge(this.renderRoot?.querySelector("nav.jumpbar"));
-    };
+    this._resizeListener = () => this._tabsEdge();
     window.addEventListener("resize", this._resizeListener);
     // Escape closes the open dialog, then the detail sheet, wherever the focus is
     this._keyListener = (e) => {
@@ -339,7 +344,6 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
       }
       this._tabsEdge();
     }
-    this._edge(this.renderRoot?.querySelector("nav.jumpbar"));
     if (changed.has("_toast") || changed.has("_draft")) {
       // a message never covers the draft bar: it sits above it, however tall the bar wraps
       const bar = this.renderRoot?.querySelector(".draftbar");
@@ -857,16 +861,20 @@ class StorageManagerPanel extends GrafanaSection(LongtermSetup(InfluxArchive(Inf
     else this._detail = undefined;
   }
 
-  _setTab(tab, pushHash = true) {
-    // each area is a step of its own: Back in the browser returns to the one before
-    if (pushHash && tab !== this._tab) {
+  _setTab(tab, pushHash = true, page = "") {
+    const at = page || tab;
+    const within = !!(page || this._page) && tab === this._tab;
+    // each area is a step of its own, and a page inside one too: Back in the browser returns to the one before
+    if (pushHash && at !== (this._page || this._tab)) {
       const { [OWN_STEP]: own, ...state } = history.state || {};
       // the step of a dialog closed by now becomes that of the area
-      history[own ? "replaceState" : "pushState"](state, "", `#${tab}`);
+      history[own ? "replaceState" : "pushState"](state, "", `#${at}`);
       this._ownStep = false;
     }
     this._tab = tab;
-    this._loadTab(tab);
+    this._page = page;
+    // from an area to its page and back there is nothing new to ask for
+    if (!within) this._loadTab(tab);
   }
 
   async _refreshAll() {

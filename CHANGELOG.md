@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+- **The Database page is shorter and in order**, on a phone about half as long as before with InfluxDB connected. What needs a look is one line on top. Then come the size with its map, the entities, and the size over time beside the hours in which most is written. Everything else is a line at the end that opens with a click. The row of links on top is gone.
+- **InfluxDB, *Archive history* and Grafana are on a page of their own, *Long-term data***, which the last line of the Database page opens. That line says when something is wrong there. On top of the page you see whether all of it works and how far back each side reaches.
+- On a phone the map is flatter and the list below it names its colours, and the five biggest entities come first; a tap opens one, and all others are behind *Search and filter all*. A warning about the database no longer unfolds by itself, an error still does.
+
 ### Fixed
 - **Ready for Home Assistant 2027.1 when a disk takes no more files.** From that version on, saving our own file raises an error instead of only logging it. The emergency path stopped before it deleted anything, the nightly run did not start, and a reload left Storage Manager switched off until the next restart of Home Assistant. They go on now, and the file is written once there is room.
 - A deletion, correction or move with Undo stops before it changes anything when Home Assistant 2027.1 says that the way back cannot be saved, and the message says why. See [the disk takes no more files](docs/troubleshooting.md#message-storage-manager-could-not-save-its-own-notes).

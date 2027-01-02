@@ -26,9 +26,11 @@ const HA_DEFAULT_KEEP_DAYS = 10;
 // the full list starts short: the biggest first, more on request
 export const FIRST = 15;
 // sections of the Database tab that fold; open by default: none of them
-export const FOLDS = ["health", "rescue", "dead", "switched_off", "unused", "events", "settings", "influx", "influx-archive", "influx-keep", "grafana", "files"];
+export const FOLDS = ["health", "rescue", "dead", "switched_off", "unused", "events", "settings", "influx-list", "influx-copy", "influx-setup", "influx-archive", "influx-keep", "grafana", "files"];
 // sections and the area they live in since 2.0 (the rest is in Database)
 export const SECTION_TAB = { dead: "cleanup", switched_off: "cleanup", unused: "cleanup", events: "cleanup", files: "cleanup", inbox: "rules", settings: "rules", "influx-keep": "rules" };
+// and those on the page "Long-term data" inside Database (longterm-page.js)
+const LONGTERM = ["influx", "influx-list", "influx-copy", "influx-setup", "influx-archive", "grafana"];
 const INBOX_SHOWN = 3;
 const FOLD_KEY = "storage_manager.folds";
 
@@ -193,23 +195,24 @@ export const DatabaseSection = (Base) =>
     }
 
     /**
-     * A card of the Database tab: a target of the jump bar, and folding if
-     * ``fold`` is set. ``state`` names what the fold state belongs to: when
+     * A card of a page: a target for _goTo, and folding if ``fold`` is set. ``state`` names what the fold state belongs to: when
      * it changes (a new problem), the default applies again.
      */
     /**
      * @param {string} key
-     * @param {{ title: unknown, meta?: unknown, badge?: unknown, actions?: unknown, fold?: boolean, open?: boolean, state?: string, icon?: string, sub?: unknown, value?: unknown, warn?: boolean }} head
+     * @param {{ title: unknown, meta?: unknown, badge?: unknown, actions?: unknown, fold?: boolean, open?: boolean, state?: string, icon?: string, sub?: unknown, value?: unknown, warn?: boolean, level?: number }} head
      * @param {() => unknown} body
      */
-    _section(key, { title, meta = nothing, badge = nothing, actions = nothing, fold = false, open = false, state = "", icon = "", sub = "", value = "", warn = false }, body) {
+    _section(key, { title, meta = nothing, badge = nothing, actions = nothing, fold = false, open = false, state = "", icon = "", sub = "", value = "", warn = false, level = 3 }, body) {
       const foldKey = state ? `${key}:${state}` : key;
+      // a jump to it opens it as it is now
+      (this._foldKeys ??= {})[key] = fold ? foldKey : null;
       const isOpen = !fold || this._foldOpen(foldKey, open);
       const titleId = `sec-${key}-title`;
       // with an icon it is a line in a list of settings: the name, how it is set, and the body below it
       if (icon)
         return html`<section class="setting" id=${`sec-${key}`} tabindex="-1" aria-labelledby=${titleId}>
-          <h3 class="fold-title"><button class="fold-toggle" aria-expanded=${isOpen ? "true" : "false"}
+          <h3 class="fold-title" aria-level=${level}><button class="fold-toggle" aria-expanded=${isOpen ? "true" : "false"}
             aria-controls=${isOpen ? `sec-${key}-body` : nothing} @click=${() => this._setFold(foldKey, !isOpen)}>
             <ha-icon icon=${icon}></ha-icon><span class="txt"><span class="name" id=${titleId}>${title}</span>
               <span class="small ${warn ? "warn-text" : "muted"}">${warn ? html`<ha-icon icon="mdi:alert"></ha-icon>` : nothing}${sub}</span></span>
@@ -242,50 +245,6 @@ export const DatabaseSection = (Base) =>
       return checks.filter((c) => c.status in rank && !(stuck && c.key === "growth" && c.values?.stuck)).sort((a, b) => rank[a.status] - rank[b.status]);
     }
 
-    _jumpItems(ent) {
-      const t = this.t;
-      const items = [];
-      const h = this._health?.database;
-      if (h) {
-        const notes = this._healthNotes().length;
-        items.push({ key: "health", label: t("jump_health"), note: notes ? t("jump_notes", { n: notes }) : null, bad: h.status === "error" });
-      }
-      const influx = this._influx;
-      if (influx) {
-        const wrong = influx.connected && (influx.server?.error || influx.copy.error);
-        items.push({ key: "influx", label: "InfluxDB", note: wrong ? t("influx_problem") : null });
-        const a = influx.connected && influx.archive;
-        if (a) items.push({ key: "influx-archive", label: t("arch_title"), note: a.on && (a.error || a.problems) ? t("influx_problem") : null });
-      }
-      if (this._grafana?.influx && !this._grafanaWithInflux) items.push({ key: "grafana", label: "Grafana", note: this._grafanaBad ? t("influx_problem") : null });
-      if (ent?.analysis_at) items.push({ key: "inbox", label: t("jump_inbox"), n: (ent.inbox || []).length });
-      const d = this._dead;
-      if (d && (d.items.length || d.disabled.length)) items.push({ key: "dead", label: t("jump_dead"), n: d.items.length || null });
-      const so = this._switched;
-      if (so?.items.length) items.push({ key: "switched_off", label: t("jump_switched_off"), n: so.items.length });
-      const u = this._unused;
-      if (u && (u.items.length || u.off.length)) items.push({ key: "unused", label: t("jump_unused"), n: u.items.length || null });
-      if ((ent?.event_types || []).length) items.push({ key: "events", label: t("jump_events"), n: ent.event_types.length });
-      if (ent?.analysis_at) items.push({ key: "entities", label: t("jump_entities"), n: ent.rows.length });
-      return items;
-    }
-
-    _renderJumpBar(ent) {
-      const items = this._jumpItems(ent);
-      if (items.length < 2) return nothing;
-      // chips on this page first; those that open another page say which, after a divider
-      const here = items.filter((i) => !SECTION_TAB[i.key]);
-      const away = items.filter((i) => SECTION_TAB[i.key]);
-      const chip = (i) => html`<button class="chip ${SECTION_TAB[i.key] ? "away" : ""}" @click=${() => this._goTo(i.key)}>${i.label}${i.n != null
-        ? html` <span class="count">${number(i.n, this.lang)}</span>`
-        : i.note ? html` <span class="count ${i.bad ? "bad" : "warn"}">${i.note}</span>` : nothing}${SECTION_TAB[i.key]
-        ? html` <span class="to">${this.t(`tab_${SECTION_TAB[i.key]}`)} ›</span>`
-        : nothing}</button>`;
-      return html`<nav class="jumpbar" aria-label=${this.t("jump_label")} @scroll=${(e) => this._edge(e.currentTarget)}>
-        ${here.map(chip)}${here.length && away.length ? html`<span class="jump-divider" aria-hidden="true"></span>` : nothing}${away.map(chip)}
-      </nav>`;
-    }
-
     _edge(el) {
       // mark the side where more is hidden in a row that scrolls (it fades there)
       if (!el) return;
@@ -308,13 +267,14 @@ export const DatabaseSection = (Base) =>
     }
 
     /**
-     * Open the Database tab at a section; with ``view`` the entity list is prepared (drill-down).
+     * Open the area of a section at this section; with ``view`` the entity list is prepared (drill-down).
      * @param {string} key
      * @param {{ view?: string, orphans?: boolean, sort?: string, facets?: object, advice?: boolean }} [show]
      */
     async _goTo(key, { view, orphans, sort, facets, advice } = {}) {
       const tab = SECTION_TAB[key] || "database";
-      if (this._tab !== tab) this._setTab(tab);
+      const page = LONGTERM.includes(key) ? "longterm" : "";
+      if (this._tab !== tab || (this._page || "") !== page) this._setTab(tab, true, page);
       if (FOLDS.includes(key)) this._setFold(key, true, false);
       if (view) {
         this._resetFilters();
@@ -333,6 +293,12 @@ export const DatabaseSection = (Base) =>
         await new Promise((r) => setTimeout(r, 100));
       }
       if (!el) return;
+      // what belongs to a state (a finding) has a fold of its own, known once it is drawn
+      const fold = this._foldKeys?.[key];
+      if (fold && !this._folds?.[fold]) {
+        this._setFold(fold, true, false);
+        await this.updateComplete;
+      }
       el.scrollIntoView({ behavior: "smooth", block: "start" });
       el.focus({ preventScroll: true });
       // what loads above it meanwhile pushes it down: once more when it settled
@@ -344,111 +310,6 @@ export const DatabaseSection = (Base) =>
       el.classList.remove("landed");
       void el.offsetWidth;
       el.classList.add("landed");
-    }
-
-    // ------------------------------------------------------------- render
-
-    _renderDatabase() {
-      const t = this.t;
-      const ov = this._overview;
-      const db = ov.data.database;
-      const rec = ov.data.recorder;
-      const ent = this._entities;
-      const running = db.analysis_running || this._working === "analyze";
-      return html`
-        <h1 class="page-title">${t("tab_database")}</h1>
-        <p class="muted page-about">${t("db_about")}</p>
-        ${db.schema && !db.schema.ok
-          ? html`<div class="banner"><ha-icon icon="mdi:database-alert"></ha-icon>
-              <div class="txt">${db.schema.error
-                ? t("schema_banner_error", { error: db.schema.error })
-                : t("schema_banner", { version: db.schema.version ?? t("value_unavailable") })}</div></div>`
-          : nothing}
-        ${rec.restart_required
-          ? html`<div class="banner"><ha-icon icon="mdi:restart-alert"></ha-icon>
-              <div class="txt">${t("restart_banner", { n: changeCount(rec.pending_restart) })}</div>
-              <button class="btn primary" @click=${this._confirmRestart}>${t("restart")}</button></div>`
-          : nothing}
-        ${rec.unwritten.length && !rec.packages.available
-          ? html`<div class="banner"><ha-icon icon="mdi:package-variant"></ha-icon>
-              <div class="txt">${t("packages_banner")}</div>
-              <button class="btn" @click=${() => this._navigate("/config/repairs")}>${t("packages_open")}</button></div>`
-          : nothing}
-        ${rec.core_entity_options === "writable"
-          ? html`<div class="banner info"><ha-icon icon="mdi:new-box"></ha-icon>
-              <div class="txt">${t("core_options_banner")}</div></div>`
-          : nothing}
-        ${ov.gui_recorder && !ov.gui_recorder_imported
-          ? html`<div class="banner info"><ha-icon icon="mdi:import"></ha-icon>
-              <div class="txt">${t("gui_recorder_banner")}</div>
-              <button class="btn" ?disabled=${!!this._working} @click=${this._importGuiRecorder}>${t("gui_recorder_import")}</button></div>`
-          : nothing}
-        ${ov.db_storage_manager && !ov.db_storage_imported
-          ? html`<div class="banner info"><ha-icon icon="mdi:import"></ha-icon>
-              <div class="txt">${t("dbs_banner")}</div>
-              <button class="btn" ?disabled=${!!this._working} @click=${this._importDbStorage}>${t("gui_recorder_import")}</button></div>`
-          : nothing}
-        ${ov.rs_db_hygiene && !ov.rs_db_hygiene_seen
-          ? html`<div class="banner rs-banner"><ha-icon icon="mdi:alert-outline"></ha-icon>
-              <div class="txt">${t("rs_banner")}${rec.effective_settings?.purge_keep_days != null
-                ? html`<br /><span class="small">${t(rec.effective_settings.auto_purge === false ? "rs_now_off" : "rs_now_on", {
-                    days: number(rec.effective_settings.purge_keep_days, this.lang),
-                  })}</span>`
-                : nothing}</div>
-              <button class="btn" @click=${() => this._goTo("settings")}>${t("rs_go")}</button>
-              <button class="btn" @click=${() => this._rsSeen()}>${t("rs_seen")}</button></div>`
-          : nothing}
-
-        <div class="card db-head">
-          <div>
-            <div class="kpis">
-              <button class="kpi link" title=${t("kpi_size_hint")} @click=${() => this._goTo("entities", { view: "all", sort: "size", orphans: false })}>
-                <div class="v">${bytes(db.size, this.lang)}<span class="go" aria-hidden="true">›</span></div><div class="l">${t("db_size")}</div></button>
-              <div class="kpi"><div class="v">${db.engine?.name || ENGINES[db.dialect] || db.dialect || t("value_unavailable")}</div>
-                <div class="l">${t("db_engine")}${db.engine?.version && db.dialect !== "sqlite" ? ` ${db.engine.version}` : ""}</div></div>
-              <button class="kpi link" title=${t("kpi_keep_hint")} @click=${() => this._setTab("rules")}>
-                <div class="v">${t("days", { n: db.keep_days })}<span class="go" aria-hidden="true">›</span></div><div class="l">${t("db_keep")}</div></button>
-              <div class="kpi"><div class="v">${running ? html`<span class="spinner" style="width:18px;height:18px"></span>` : relativeTime(db.analysis_at, t, this.lang)}</div>
-                <div class="l">${t("db_analysis")}</div></div>
-            </div>
-            ${db.obsolete?.states || db.obsolete?.events
-              ? html`<div class="row obsolete">
-                  <span class="small">${t(rec.effective_settings?.auto_purge === false ? "obsolete_no_purge"
-                    : ov.data.nightly_purge?.state === "stuck" ? "obsolete_stuck" : "obsolete", {
-                    n: number((db.obsolete.states || 0) + (db.obsolete.events || 0), this.lang),
-                    bytes: bytes(db.obsolete.bytes, this.lang),
-                    age: t("age_days", { n: db.obsolete.keep_days }),
-                  })}${db.analysis_at ? ` ${t("obsolete_as_of", { date: dateTime(db.analysis_at, this.lang) })}` : ""}</span>
-                  <span class="spacer"></span>
-                  <button class="btn" ?disabled=${!!this._working || this._dbDamaged()} title=${this._dbDamaged() ? t("cl_damaged_title") : nothing} @click=${() => this._previewAndClean(["purge"])}>${t("obsolete_purge")}</button>
-                </div>`
-              : nothing}
-            <div class="row" style="margin-top:12px">
-              <span class="muted small">${ent?.sizes_from_recorder ? t("db_from_recorder") : ent?.estimated_sizes === false ? t("db_calibrated") : ent?.dialect === "mysql" && ent?.calibrated ? t("db_estimated_innodb") : ent?.scaled_to_file ? t("db_scaled") : t("db_estimated")}
-                ${rec.yaml_filters?.uses_include ? html` <b>${t("yaml_include_warning")}</b>` : nothing}</span>
-              <span class="spacer"></span>
-              <button class="btn" ?disabled=${running || !!this._working} @click=${this._analyze}>${t("analyze")}</button>
-            </div>
-            ${this._engineNote(db, ent)}
-            ${this._renderAnalysisProgress(db)}
-          </div>
-        </div>
-        ${this._renderJumpBar(ent)}
-        ${!ent
-          ? html`<div class="card"><div class="center"><span class="spinner"></span></div></div>`
-          : !ent.analysis_at && ent.size_source !== "recorder"
-          ? html`<div class="card"><p class="muted">${t("analysis_needed")}</p></div>`
-          : this._renderFill(ent)}
-        ${this._renderDbHealth()}
-        ${this._renderRescue()}
-        ${this._renderEffect(ent)}
-        ${this._renderHeatmap()}
-        ${this._window.renderResult()}
-        ${this._renderInflux()}
-        ${this._renderArchive()}
-        ${this._renderGrafana()}
-        ${ent?.analysis_at ? this._renderExplorer(ent) : nothing}
-      `;
     }
 
     _renderDetailSheet() {
@@ -1082,54 +943,6 @@ export const DatabaseSection = (Base) =>
       return uses12h(this.lang) ? `${day}, ${hourClock(hour, this.lang)}` : this.t("heat_cell", { day, hour: String(hour).padStart(2, "0") });
     }
 
-    _renderHeatmap() {
-      const h = this._heat;
-      if (!h || !h.days?.length) return nothing;
-      const t = this.t;
-      const n = (v) => number(v, this.lang);
-      const peak = h.peak;
-      const w = this.narrow ? 320 : 960;
-      const left = this.narrow ? 34 : 64;
-      const top = 16;
-      const cw = (w - left) / 24;
-      const ch = this.narrow ? 16 : 24;
-      const height = top + ch * h.days.length;
-      const shade = (rows) => (rows === null ? 0 : h.max ? 0.12 + 0.88 * Math.sqrt(rows / h.max) : 0.12);
-      const weekday = (date) => new Intl.DateTimeFormat(this.lang, { weekday: "short", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
-      const summary = peak
-        ? t("heat_summary", { rows: n(h.total), peak: this._heatLabel(peak.date, peak.hour, peak.start), peak_rows: n(peak.rows) })
-        : t("heat_empty");
-      return this._section("heat", {
-        title: t("heat_title"),
-        meta: peak ? html`<span class="muted small">${t("heat_meta", { when: this._heatLabel(peak.date, peak.hour, peak.start) })}</span>` : nothing,
-      }, () => html`
-        <p class="small">${t("heat_intro")}</p>
-        <svg class="heatmap" viewBox="0 0 ${w} ${height}" role="group" tabindex="0" aria-label=${`${summary} ${t("heat_keys")}`}
-          @keydown=${(ev) => this._heatKey(ev, h)} @focus=${() => this._heatFocus(h)} @blur=${() => { this._heatCur = null; this.requestUpdate(); }}>
-          ${[0, 3, 6, 9, 12, 15, 18, 21].map((hour) => svg`<text class="heat-hour" x=${left + hour * cw + 2} y="11">${uses12h(this.lang) ? hourClock(hour, this.lang).replace(":00", "") : String(hour).padStart(2, "0")}</text>`)}
-          ${h.days.map((day, row) => svg`
-            <text class="heat-day" x="0" y=${top + row * ch + ch * 0.7}>${weekday(day.date)}</text>
-            ${day.hours.map((rows, hour) => rows === null
-              ? svg`<rect class="heat-none" x=${left + hour * cw + 1} y=${top + row * ch + 1} width=${cw - 2} height=${ch - 2} rx="2"></rect>`
-              : svg`<rect class="heat-cell${peak && peak.start === day.starts[hour] ? " peak" : ""}" x=${left + hour * cw + 1} y=${top + row * ch + 1}
-                  width=${cw - 2} height=${ch - 2} rx="2" style="fill-opacity:${shade(rows).toFixed(2)}"
-                  @click=${() => this._heatPick(day.starts[hour], day.spans?.[hour] || 3600)}><title>${this._heatLabel(day.date, hour, day.starts?.[hour])}: ${t("heat_rows", { n: n(rows) })}</title></rect>`)}`)}
-          ${this._heatCur
-            ? svg`<rect class="heat-cursor" x=${left + this._heatCur.hour * cw} y=${top + this._heatCur.row * ch} width=${cw} height=${ch} rx="3"></rect>`
-            : nothing}
-        </svg>
-        <p class="sr-only" aria-live="polite">${this._heatCur ? this._heatCellText(h, this._heatCur) : ""}</p>
-        <div class="row heat-foot">
-          <span class="heat-scale small" aria-hidden="true">${t("heat_few")}
-            ${[0.12, 0.4, 0.7, 1].map((o) => html`<span class="sw" style="opacity:${o}"></span>`)}${t("heat_many")}
-            <span class="sw none"></span>${t("heat_none")}</span>
-          <span class="spacer"></span>
-          ${peak ? html`<button class="btn" @click=${() => this._heatPick(peak.start)}>${t("heat_peak_who")}</button>` : nothing}
-        </div>
-        ${h.keep_days < 7 ? html`<p class="muted small">${t("heat_kept", { days: n(h.keep_days) })}</p>` : nothing}
-        <p class="muted small">${summary}</p>`);
-    }
-
     /** The heatmap by keyboard: arrows move over the hours, Enter shows who wrote then. */
     _heatFocus(h) {
       if (!this._heatCur) {
@@ -1166,46 +979,14 @@ export const DatabaseSection = (Base) =>
       }
     }
 
-    _renderEffect(ent) {
-      const t = this.t;
-      const samples = (ent?.size_history || []).filter((s) => s[1] > 0 || s[2] > 0);
-      const live = samples.filter((s) => s[3] === 1 && s[2] > 0);
-      const changes = (ent?.changes || []).map((c) => new Date(c).getTime() / 1000);
-      // what the chart compares: bytes in use where measured, else the file
-      const series = live.length >= 2 ? live.map((s) => [s[0], s[2]]) : samples.map((s) => [s[0], s[1]]);
-      let summary = t("effect_waiting");
-      if (series.length >= 2 && changes.length) {
-        const first = changes.find((c) => c >= series[0][0]) ?? changes[changes.length - 1];
-        const before = [...series].reverse().find((s) => s[0] <= first) || series[0];
-        const latest = series[series.length - 1];
-        if (latest[0] > before[0] && before[1] > 0) {
-          const delta = (latest[1] - before[1]) / before[1];
-          summary = t(live.length >= 2 ? "effect_since_change_data" : "effect_since_change", {
-            delta: `${delta <= 0 ? "−" : "+"}${percent(Math.abs(delta), this.lang)}`,
-            bytes: bytes(Math.abs(latest[1] - before[1]), this.lang),
-            date: dateTime(before[0], this.lang),
-          });
-        }
-      } else if (series.length >= 2) {
-        summary = t("effect_no_changes");
-      }
-      return html`<div class="card">
-        <h2>${t("effect_title")}</h2>
-        ${samples.length >= 2 ? this._sizeChart(samples, changes) : html`<p class="muted small">${t("effect_need_samples")}</p>`}
-        <p class="small" style="margin:8px 0 0">${summary}</p>
-        ${this._window.renderBar()}
-        ${samples.length >= 2 && live.length < 2 ? html`<p class="muted small" style="margin:4px 0 0">${t("effect_data_soon")}</p>` : nothing}
-      </div>`;
-    }
-
-    _sizeChart(all, changes) {
+    _sizeChart(all, changes, beside = false) {
       // once the data line exists, its period is the chart: older file sizes
       // (before and after a repack) would squash the data changes flat
       const firstLive = all.find((s) => s[3] === 1 && s[2] > 0);
       const liveCount = all.filter((s) => s[3] === 1 && s[2] > 0).length;
       const samples = liveCount >= 2 ? all.filter((s) => s[0] >= firstLive[0]) : all;
-      // full width since 2.0: a wider box keeps the labels at their size instead of scaling them up
-      const w = this.narrow ? 320 : 960;
+      // a box as wide as its place keeps the labels at their size instead of scaling them up
+      const w = this.narrow ? 320 : beside ? 560 : 960;
       const h = this.narrow ? 96 : 180;
       const left = 60; // room for the size labels, also in the larger phone font
       const xs = samples.map((s) => s[0]);
@@ -1234,7 +1015,7 @@ export const DatabaseSection = (Base) =>
       const sel = rawSel ? rawSel.map(clamp) : null;
       // the legend is text below the chart, readable at any width; on a phone
       // the axis shows the days alone, larger
-      return html`<svg class="chart window" viewBox="0 0 ${w} ${h + 20}" role="img" aria-label=${this.t("effect_title")}
+      return html`<svg class="chart window" viewBox="0 0 ${w} ${h + 20}" role="img" aria-label=${this.t("db_size_time")}
         @pointerdown=${drag.down} @pointermove=${drag.move} @pointerup=${drag.up}>
         ${sel ? svg`<rect x=${sx(Math.min(...sel))} y="0" width=${Math.max(Math.abs(sx(sel[1]) - sx(sel[0])), 1)} height=${h} fill="var(--primary-color)" opacity="0.15"></rect>` : nothing}
         ${svg`<line x1=${left} x2=${w} y1="0" y2="0" stroke="var(--divider-color)"></line>
@@ -1261,6 +1042,8 @@ export const DatabaseSection = (Base) =>
     _renderExplorer(ent) {
       const t = this.t;
       const view = this._view || "top";
+      // a phone shows the biggest few; the lists with their filters and choices are one tap away
+      if (this.narrow && view === "top") return this._renderBiggest(ent);
       return html`<section class="card" id="sec-entities" tabindex="-1" aria-labelledby="sec-entities-title">
         <div class="fold-head"><h2 class="fold-title" id="sec-entities-title">${t("entities_title")}</h2></div>
         <div class="row" style="margin-bottom:12px">
@@ -1283,9 +1066,6 @@ export const DatabaseSection = (Base) =>
       // retention to set, only their history to delete
       const top = ent.rows.filter((r) => r.top || this._draft.has(r.entity_id));
       const rows = top.filter((r) => !r.orphan);
-      const orphans = ent.rows.filter((r) => r.orphan);
-      // the history only: what the orphans cleanup frees (statistics are their own target)
-      const orphanBytes = orphans.reduce((a, r) => a + (r.est_state_bytes ?? r.est_bytes ?? 0), 0);
       const max = rows.reduce((m, r) => Math.max(m, r.est_bytes), 1);
       // counted from what this view shows: the rows, the orphan line, the
       // rest; each entity in exactly one of them
@@ -1296,18 +1076,7 @@ export const DatabaseSection = (Base) =>
       const share = ent.total_bytes ? size(rows) / ent.total_bytes : 0;
       return html`
         <p class="muted small" style="margin-top:0">${t("top_hint", { n: rows.length, share: percent(share, this.lang) })}</p>
-        ${orphans.length
-          ? html`<div class="list-row orphan-line">
-              <div>${t("top_orphans", { n: number(orphans.length, this.lang) })}
-                <div class="muted small">${t("top_orphans_hint")}</div></div>
-              <div class="num"><b>${bytes(orphanBytes, this.lang)}</b></div>
-              <div class="row">
-                <button class="btn" @click=${() => this._goTo("entities", { view: "all", orphans: true })}>${t("rec_show_list")}</button>
-                <button class="btn danger" ?disabled=${!!this._working || this._dbDamaged()} title=${this._dbDamaged() ? t("cl_damaged_title") : nothing}
-                  @click=${() => this._previewAndClean(["orphans"])}>${t("orphan_delete")}</button>
-              </div>
-            </div>`
-          : nothing}
+        ${this._orphanLine(ent)}
         ${this._table(rows, max)}
         ${rest.length
           ? html`<div class="restline">
@@ -1315,6 +1084,25 @@ export const DatabaseSection = (Base) =>
               <button class="btn" @click=${() => (this._view = "all")}>${t("top_show_all")}</button>
             </div>`
           : nothing}`;
+    }
+
+    /** All deleted entities in one line: their list, and the way to delete their history. */
+    _orphanLine(ent) {
+      const t = this.t;
+      const orphans = ent.rows.filter((r) => r.orphan);
+      if (!orphans.length) return nothing;
+      // the history only: what the orphans cleanup frees (statistics are their own target)
+      const orphanBytes = orphans.reduce((a, r) => a + (r.est_state_bytes ?? r.est_bytes ?? 0), 0);
+      return html`<div class="list-row orphan-line">
+          <div>${t("top_orphans", { n: number(orphans.length, this.lang) })}
+            <div class="muted small">${t("top_orphans_hint")}</div></div>
+          <div class="num"><b>${bytes(orphanBytes, this.lang)}</b></div>
+          <div class="row">
+            <button class="btn" @click=${() => this._goTo("entities", { view: "all", orphans: true })}>${t("rec_show_list")}</button>
+            <button class="btn danger" ?disabled=${!!this._working || this._dbDamaged()} title=${this._dbDamaged() ? t("cl_damaged_title") : nothing}
+              @click=${() => this._previewAndClean(["orphans"])}>${t("orphan_delete")}</button>
+          </div>
+        </div>`;
     }
 
     _groups(ent) {
@@ -1416,8 +1204,13 @@ export const DatabaseSection = (Base) =>
       return g.device || g.rows[0]?.name || g.key.slice(2);
     }
 
-    /** What fills the database: a treemap down to the device, and the device beside it. */
-    _renderFill(ent) {
+    /**
+     * What fills the database: a treemap down to the device, and the device beside it.
+     * On a phone the map is flat, the list below it names its colours, and ``head`` is part of the card.
+     * @param {any} ent
+     * @param {unknown} [head]
+     */
+    _renderFill(ent, head = nothing) {
       const t = this.t;
       const tiles = this._fillTiles(ent);
       if (!tiles.length && !this._tmLevel) return nothing;
@@ -1428,9 +1221,8 @@ export const DatabaseSection = (Base) =>
       const shown = rest.length
         ? [...big, { key: "__more", more: rest.length, value: rest.reduce((a, g) => a + g.value, 0), rows: [] }]
         : big;
-      // the phone gets a squarer map, so names stay readable at its width
       const W = this.narrow ? 360 : 640;
-      const H = this.narrow ? 400 : 360;
+      const H = this.narrow ? 210 : 360;
       const rects = squarify(shown.map((g) => ({ g, v: g.value })), 0, 0, W, H);
       const showRest = this._tmPick === "__more";
       const selected = this._tmLevel && !showRest ? tiles.find((g) => g.key === this._tmPick) || tiles[0] : null;
@@ -1450,6 +1242,7 @@ export const DatabaseSection = (Base) =>
         }
       };
       return html`<section class="card fill" id="sec-fill" aria-labelledby="sec-fill-title">
+        ${head}
         <div class="fold-head"><h2 class="fold-title" id="sec-fill-title">${t("fill_title")}</h2><span class="spacer"></span>
           <div class="segmented" role="group" aria-label=${t("fill_measure")}>
             ${["size", "rows"].map((m) => html`<button aria-pressed=${(this._measure || "size") === m ? "true" : "false"}
@@ -1496,7 +1289,7 @@ export const DatabaseSection = (Base) =>
                   const color = quiet ? null : TM_COLORS[i % TM_COLORS.length];
                   const name = r.g.more ? t("fill_more", { n: r.g.more }) : this._tileName(r.g);
                   return svg`<text x=${r.x + 12} y=${r.y + 24} class="tm-label" fill=${color ? readableOn(color) : "currentColor"}>${this._clip(name, r.w)}</text>
-                    ${r.g.more ? nothing : svg`<text x=${r.x + 12} y=${r.y + r.h - 12} class="tm-sub" fill=${color ? readableOn(color) : "currentColor"}>${value(r.g)}</text>`}`;
+                    ${r.g.more || r.h <= 48 ? nothing : svg`<text x=${r.x + 12} y=${r.y + r.h - 12} class="tm-sub" fill=${color ? readableOn(color) : "currentColor"}>${value(r.g)}</text>`}`;
                 })}
               </g>
             </svg>
@@ -1510,7 +1303,7 @@ export const DatabaseSection = (Base) =>
               : showRest
               ? this._renderFillTop(rest.filter((g) => g.special !== "rest"), total, pick, value, t("fill_more_title", { n: rest.length }), rest.length)
               : tiles.length
-              ? this._renderFillTop(tiles.filter((g) => !g.special), total, pick, value, t(this._tmLevel ? "fill_biggest_devices" : "fill_biggest"))
+              ? this._renderFillTop(tiles.filter((g) => this.narrow || !g.special), total, pick, value, t(this._tmLevel ? "fill_biggest_devices" : "fill_biggest"), this.narrow ? (this._fillAll ? tiles.length : 5) : 6, big)
               : nothing}
           </aside>
         </div>
@@ -1523,15 +1316,22 @@ export const DatabaseSection = (Base) =>
     }
 
     /** Before a pick: the biggest integrations as a list, one click to their devices. */
-    _renderFillTop(tiles, total, pick, value, title, limit = 6) {
+    _renderFillTop(tiles, total, pick, value, title, limit = 6, map = null) {
       const t = this.t;
+      // on a phone most tiles are too small for a name: the list says whose colour is whose
+      const dot = (g) => (this.narrow && map?.includes(g)
+        ? html`<i class="fill-dot" style=${g.special ? nothing : `background:${TM_COLORS[map.indexOf(g) % TM_COLORS.length]}`} aria-hidden="true"></i>`
+        : nothing);
       return html`<h3>${title}</h3>
-        <ol class="fill-top">${tiles.slice(0, limit).map((g) => html`<li>
-          <button class="linklike" @click=${() => pick(g)}>${this._tileName(g)}</button>
-          <span class="muted small">${t("group_count", { n: g.rows.length })}</span>
+        <ol class="fill-top">${tiles.slice(0, limit).map((g) => html`<li>${dot(g)}
+          ${g.special === "rest" ? html`<span>${this._tileName(g)}</span>` : html`<button class="linklike" @click=${() => pick(g)}>${this._tileName(g)}</button>`}
+          ${g.rows.length || !g.special ? html`<span class="muted small">${t("group_count", { n: g.rows.length })}</span>` : nothing}
           <span class="spacer"></span><b>${value(g)}</b>
           <div class="bar"><div style="width:${Math.max((g.value / total) * 100, 1)}%"></div></div>
-        </li>`)}</ol>`;
+        </li>`)}</ol>
+        ${map && this.narrow && tiles.length > limit
+          ? html`<button class="linklike chart-more" @click=${() => { this._fillAll = true; this.requestUpdate(); }}>${t("fill_more", { n: tiles.length - limit })} <span aria-hidden="true">▸</span></button>`
+          : nothing}`;
     }
 
     /** One device (or entity without device): its entities with their retention, into the draft. */

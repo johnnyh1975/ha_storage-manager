@@ -27,7 +27,7 @@ export const InfluxRefused = (Base) =>
 
     async _refusedShow() {
       this._influxBegin({ _influxSearch: "", _influxFilter: "refused" });
-      await this.updateComplete;
+      await this._goTo("influx-list");
       const list = this.renderRoot.querySelector(".influx-filters");
       list?.scrollIntoView?.({ block: "start" });
       list?.querySelector("[aria-pressed=true]")?.focus({ preventScroll: true });

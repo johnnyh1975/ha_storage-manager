@@ -85,7 +85,7 @@ The old file stays beside the new one as `storage_manager.yaml.bak` (`.bak1` and
 
 ## InfluxDB is not reachable
 
-**Description**: The Database page says *Not reachable since …*, and after an hour the problem sensor names `influxdb`. Nothing is missing in Home Assistant.
+**Description**: The page **Database > Long-term data** says *Not reachable since …*, and after an hour the problem sensor names `influxdb`. Nothing is missing in Home Assistant.
 
 **Resolution**:
 
@@ -95,7 +95,7 @@ The old file stays beside the new one as `storage_manager.yaml.bak` (`.bak1` and
 
 ## Message: "The copy to InfluxDB has been stopped for over a day"
 
-**Description**: The long-term statistics cannot be copied. The reason stands under **Database > Long-term data in InfluxDB**.
+**Description**: The long-term statistics cannot be copied. The reason stands under **Database > Long-term data > Copy long-term statistics**.
 
 **Resolution**: Solve what the page names. The copy then makes up for everything Home Assistant still has. If you no longer need the copy, switch it off there.
 
@@ -103,7 +103,7 @@ The old file stays beside the new one as `storage_manager.yaml.bak` (`.bak1` and
 
 **Description**: InfluxDB does not answer, or lacks values. Storage Manager deletes nothing of the archived entities until every value is confirmed.
 
-**Resolution**: Open **Database > Archive history**. The reason stands there, and *Not shortened* lists the entities. If a day is named, solve it before then: Home Assistant's own cleanup does not wait.
+**Resolution**: Open **Database > Long-term data > Archive history**. The reason stands there, and *Not shortened* lists the entities. If a day is named, solve it before then: Home Assistant's own cleanup does not wait.
 
 ## Message: "… entities do not arrive"
 

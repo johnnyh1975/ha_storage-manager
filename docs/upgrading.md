@@ -36,7 +36,7 @@ No preparation is needed for your history. 2.2.0b3 counts the day's notice befor
 
 It does not know the archive either. It would delete the history of archived entities after the short time **without looking into InfluxDB**, and the time for all values in InfluxDB would count for the archive too. Before you go back, in this order:
 
-1. Under **Database > Archive history**, open *Archived* and switch the entities off one by one; there is no switch for all. Each gets back the time it had, also a longer one.
+1. Under **Database > Long-term data > Archive history** (in 2.2 directly under **Database**), open *Archived* and switch the entities off one by one; there is no switch for all. Each gets back the time it had, also a longer one.
 2. If a time for all entities is set under **Rules > Keep in InfluxDB**, choose *Forever*. Otherwise the older version deletes archived values that are older.
 3. Then follow the steps for [longer times](#going-back-to-220b2-or-older-with-longer-times). Do them last, because step 1 can bring longer times back.
 
@@ -51,7 +51,7 @@ Older versions know longer times only for single entities, and only 30, 90, 365 
 
 2.2.0b1 and 2.1 do not know *Send less*, the list of entities left out, or how long InfluxDB keeps values, and forget these settings. Before you go back:
 
-1. Under **Database > Long-term data in InfluxDB**, switch *Send less* off. In the list of entities, open *Changed* and switch everything back. Going back to 2.1, also set the choice of entities to **All**. Otherwise the file `packages/storage_manager_influxdb.yaml` keeps applying, and no page shows it any more. You can also delete this file and restart Home Assistant. 2.2.0b1 writes the file anew by itself when you have chosen entities.
+1. Under **Database > Long-term data > New values** (in 2.2 under **Database > Long-term data in InfluxDB**), switch *Send less* off. In the list of entities, open *Changed* and switch everything back. Going back to 2.1, also set the choice of entities to **All**. Otherwise the file `packages/storage_manager_influxdb.yaml` keeps applying, and no page shows it any more. You can also delete this file and restart Home Assistant. 2.2.0b1 writes the file anew by itself when you have chosen entities.
 2. Undo what you want back in InfluxDB. The older versions cannot bring these values back.
 
 Older versions delete nothing in InfluxDB, so from then on it keeps everything again. 2.1 does not know the copy of the long-term statistics either: it stops, and what was copied stays. After the next upgrade, switch it on again; what is missing is added.

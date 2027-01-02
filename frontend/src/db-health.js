@@ -14,20 +14,29 @@ const PART_ICONS = { error: "mdi:alert-circle", warning: "mdi:alert", info: "mdi
 /** @param {typeof import("./panel.js").PanelBase} Base */
 export const DbHealth = (Base) =>
   class extends Base {
-    /** The database checks: folded unless something needs a look. */
+    /** The database checks as a line: what needs a look by name; a damaged database opens by itself. */
     _renderDbHealth() {
       const t = this.t;
       const h = this._health?.database;
       if (!h) return nothing;
+      const look = this._healthNotes();
+      const name = (c) => (c.key === "statistics" && c.values?.count ? t("hs_stat_title", { n: number(c.values.count, this.lang) }) : c.key === "meter_jumps" ? t("jump_title", { n: number(c.values.jumps.count, this.lang) }) : t(`check_${c.key}`));
+      const { gaps } = h.checks.find((c) => c.key === "statistics")?.values || {};
+      const gap = gaps?.hours ? [t("hs_gap_title", { n: number(gaps.hours, this.lang) })] : [];
+      const warn = look.length > 0;
       return this._section(
         "health",
         {
           title: t("health_database"),
-          badge: html`<span class="tag ${h.status === "ok" ? "ok" : h.status === "error" ? "bad" : "warn"}">${t(`status_${h.status}`)}</span>`,
+          icon: "mdi:heart-pulse",
+          sub: warn || gap.length ? [...look.map(name), ...gap].join(" · ") : t(`status_${h.status}`),
+          warn,
+          // on top of the page it stands in no card with a title
+          level: warn ? 2 : 3,
           fold: true,
-          open: h.status !== "ok",
-          // folded with one warning, it opens again when another check needs a look
-          state: this._healthNotes().map((c) => `${c.key}=${c.status}`).sort().join(","),
+          open: h.status === "error",
+          // folded before, it opens again for a new error; one settled does not shut it
+          state: look.filter((c) => c.status === "error").map((c) => c.key).sort().join(","),
         },
         () => this._dbHealthBody(h.checks)
       );
