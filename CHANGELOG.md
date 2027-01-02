@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+## 2.2.1 – 2027-01-02
+A correction for Home Assistant 2027.1. Nothing else changes, and there is nothing to set up.
 
 ### Fixed
 - **Ready for Home Assistant 2027.1 when a disk takes no more files.** From that version on, saving our own file raises an error instead of only logging it. The emergency path stopped before it deleted anything, the nightly run did not start, and a reload left Storage Manager switched off until the next restart of Home Assistant. They go on now, and the file is written once there is room.
