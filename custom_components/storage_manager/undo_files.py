@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 
 from . import database, safety, undo
@@ -173,6 +174,27 @@ class UndoFiles:
         await hass.async_add_executor_job(lambda: undo.prune(config_dir, keep=undo_id, spare=spare))
         self._c.invalidate("files")
         return {"id": undo_id, "bytes": info["bytes"], "rows": info["rows"]}
+
+    async def async_noted(self, saved: undo.Saved | None) -> None:
+        """Before a change starts: the way back to its file must be able to get to disk.
+
+        Else the file goes again, and the change must not happen (raises).
+        """
+        if saved is None:
+            return
+        try:
+            await self._c.store.async_save_or_stop()
+        except HomeAssistantError:
+            await self.async_drop(saved)
+            raise
+
+    async def async_drop(self, saved: undo.Saved | None) -> None:
+        """Delete the file of a change that did not happen: it has nothing to undo."""
+        if saved is None:
+            return
+        path = undo.path_for(self._c.hass.config.config_dir, saved["id"])
+        await self._c.hass.async_add_executor_job(lambda: path.unlink(missing_ok=True))
+        self._c.invalidate("files")
 
     def undone_ids(self) -> set[str]:
         """Undo files of changes already undone: nothing needs them any more."""

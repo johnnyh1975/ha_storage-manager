@@ -809,6 +809,7 @@ export const it = {
   err_orphans_not_ready: "Home Assistant si sta ancora avviando: le entità delle integrazioni in caricamento sembrerebbero eliminate. Riprova ad avvio completato.",
   err_recorder_stopped: "Il recorder di Home Assistant si è fermato. Nel database non viene più cambiato nulla; riavvia Home Assistant.",
   err_recorder_stuck: "Il recorder di Home Assistant non riesce a salvare i suoi ultimi valori. Nel database non viene più cambiato nulla; riavvia Home Assistant. Il motivo è nel suo registro.",
+  err_not_saved: "Storage Manager non è riuscito a salvare le proprie note, perché il disco è pieno o non è scrivibile. Senza di esse l'annullamento non sarebbe affidabile, quindi si è fermato prima di eliminare o scrivere altro nel database. Libera un po' di spazio e riprova.",
   err_busy: "È già in corso un'altra modifica. Riprova quando è finita; non è stato eliminato nulla.",
   err_not_loaded: "Storage Manager si sta ricaricando. Riprova tra un attimo; non è stato eliminato nulla.",
   err_move_interrupted: "Questo trasferimento è stato interrotto da un riavvio prima di sapere se era stato scritto. Annullare rimetterebbe le vecchie ore accanto a quelle trasferite, quindi qui non è offerto. Controlla entrambe le statistiche in {tools} → Statistiche.",

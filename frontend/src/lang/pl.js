@@ -811,6 +811,7 @@ export const pl = {
   err_orphans_not_ready: "Home Assistant wciąż się uruchamia: encje integracji, które się ładują, wyglądałyby na usunięte. Spróbuj ponownie po uruchomieniu.",
   err_recorder_stopped: "Recorder Home Assistant zatrzymał się. W bazie danych nic więcej nie jest zmieniane; uruchom ponownie Home Assistant.",
   err_recorder_stuck: "Recorder Home Assistant nie może zapisać ostatnich wartości. W bazie danych nic więcej nie jest zmieniane; uruchom ponownie Home Assistant. Przyczynę podaje jego dziennik.",
+  err_not_saved: "Storage Manager nie mógł zapisać własnych notatek, ponieważ dysk jest pełny lub nie można na nim zapisywać. Bez nich cofnięcie zmian nie byłoby pewne, dlatego zatrzymał się, zanim cokolwiek więcej usunął lub zapisał w bazie danych. Zwolnij trochę miejsca i spróbuj ponownie.",
   err_busy: "Trwa już inna zmiana. Spróbuj ponownie, gdy się skończy; nic nie zostało usunięte.",
   err_not_loaded: "Storage Manager jest właśnie przeładowywany. Spróbuj ponownie za chwilę; nic nie zostało usunięte.",
   err_move_interrupted: "To przeniesienie zostało przerwane przez restart, zanim było wiadomo, czy zostało zapisane. Cofnięcie położyłoby stare godziny obok przeniesionych, dlatego nie jest tu dostępne. Sprawdź obie statystyki w {tools} → Statystyki.",

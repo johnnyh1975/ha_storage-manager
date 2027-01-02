@@ -798,7 +798,14 @@ class CleanupService:
         # the same dict the steps fill: what was switched off or
         # disabled is saved with the note as it happens
         note["deleted"] = run.deleted
-        await self._c.store.async_mark_running("cleanup", note)
+        try:
+            # without an Undo nothing hangs on the note: an emergency goes on, or
+            # a full disk would keep the cleanup from freeing it
+            await self._c.store.async_mark_running("cleanup", note, or_stop=bool(run.undo_info))
+        except HomeAssistantError:
+            await self._c.undo_files.async_drop(run.undo_info)
+            run.undo_info = None
+            raise
 
     async def _delete_rows(self, run: _Run, sel: Selection) -> None:
         """Delete in the database, one target after the other."""
@@ -1101,7 +1108,8 @@ class CleanupService:
             # and the sweep would clear the restored rows of the rest
             deleted["statistics_off"] = list(switch_off)
             # on disk now, not in ten seconds: a crash meanwhile would lose it
-            await self._c.store.async_flush()
+            if not await self._c.store.async_flush():
+                raise HomeAssistantError("not_saved")
             if not await self._c.async_sync_package():  # pragma: no cover - checked above
                 errors.append("packages_missing")
         ids = [i["statistic_id"] for i in items]
@@ -1136,7 +1144,8 @@ class CleanupService:
         self._c.dead.disable(ids)
         # in the entry at once: Undo after a cut-short run enables them again
         deleted["dead"] = ids
-        await self._c.store.async_flush()  # on disk before anything is deleted
+        if not await self._c.store.async_flush():  # on disk before anything is deleted
+            raise HomeAssistantError("not_saved")
         if left := await database.async_purge_entities(self._c.hass, ids, 0):
             self._note_purge_left(errors, left)
         await database.async_clear_statistics(self._c.hass, ids)

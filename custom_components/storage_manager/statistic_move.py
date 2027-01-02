@@ -33,7 +33,6 @@ from difflib import SequenceMatcher
 import importlib
 import logging
 import math
-from pathlib import Path
 import time
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
@@ -705,8 +704,14 @@ class _Run:
         # a restart in the write keeps the Undo reachable ("interrupted")
         note = {"statistic_id": self.statistic_id, "target": self.target, **self._way_back()}
         # old hours come to the target: the sweep must not clear them
-        store.data.stats_off_sweep.pop(self.target, None)
-        await store.async_mark_running(ACTION, note)
+        sweep = store.data.stats_off_sweep.pop(self.target, None)
+        try:
+            await store.async_mark_running(ACTION, note, or_stop=self.undo_info is not None)
+        except HomeAssistantError:
+            if sweep is not None:
+                store.data.stats_off_sweep[self.target] = sweep
+            await self._async_not_written()
+            raise
         try:
             if not await async_run_on_recorder(self._c.hass, self._job):  # pragma: no cover
                 raise HomeAssistantError("move_unavailable")
@@ -728,9 +733,7 @@ class _Run:
     async def _async_not_written(self) -> None:
         """Nothing was written: the undo file has nothing to undo."""
         await self._c.store.async_clear_running()
-        if self.undo_info is not None:
-            path = undo.path_for(self._c.hass.config.config_dir, self.undo_info["id"])
-            await self._c.hass.async_add_executor_job(Path.unlink, path, True)
+        await self._c.undo_files.async_drop(self.undo_info)
 
     def _cut_short(self, note: dict[str, Any], err: BaseException) -> None:
         """Log the move with its Undo although its end is not known.

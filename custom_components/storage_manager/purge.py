@@ -86,6 +86,8 @@ class Purge:
                 return result
             finally:
                 self._c.set_busy(None)
+            # asked before the settings change
+            await self._c.undo_files.async_noted(result["undo"])
             # what waited for its notice until this change: Undo puts the notice back
             cut = {e for ids in by_tier.values() for e in ids}
             waited = {e: seen for e, seen in self._c.rules.waiting().items() if e in cut}

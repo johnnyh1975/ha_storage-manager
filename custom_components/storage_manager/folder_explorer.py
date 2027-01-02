@@ -13,6 +13,7 @@ from homeassistant.helpers.storage import Store
 
 from . import explorer
 from .const import CONF_EXTRA_FOLDERS, DOMAIN
+from .store import async_write
 
 if TYPE_CHECKING:
     from .coordinator import StorageCoordinator
@@ -175,7 +176,8 @@ class FolderExplorer:
         self._closed = True
         self.cancel()
         if self._store is not None:
-            await self._store.async_save({"scans": self._kept})
+            # not written (a full disk): the next scan makes them again
+            await async_write(self._store, {"scans": self._kept})
 
     def reopen(self) -> None:
         """The unload failed: scans are kept again."""

@@ -39,7 +39,17 @@ from custom_components.storage_manager.const import DOMAIN, HISTORY_MAX
 from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
 
 from .conftest import setup_entry
-from .helpers import Q_STATES, Q_STATS, _delete, _query, _restore, _seed_undo, _snapshot, _ws
+from .helpers import (
+    Q_STATES,
+    Q_STATS,
+    _delete,
+    _query,
+    _restore,
+    _seed_undo,
+    _snapshot,
+    _ws,
+    full_disk,
+)
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
@@ -1933,3 +1943,66 @@ def test_only_what_2_2_cannot_undo_has_the_new_format() -> None:
     assert undo.Spec(statistics=["sensor.meter"], rescued=[line]).format() == 2
     assert undo.Spec(rescued=[line, {**line, "gap": True}]).format() == 4
     assert undo.Spec(corrected=[line]).format() == 4
+
+
+def _undo_files(hass: HomeAssistant) -> list[str]:
+    return [p.name for p in undo.undo_dir(hass.config.config_dir).glob("*")]
+
+
+async def test_no_deletion_whose_undo_cannot_be_noted(hass: HomeAssistant, hass_ws_client) -> None:
+    """The Undo file is there, the note that leads to it is not: stop, and leave no file."""
+    coordinator = (await setup_entry(hass, {"backup_before_delete": True})).runtime_data
+    await _seed_undo(hass)
+    hass.states.async_remove("sensor.gone")
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    before = await _query(hass, Q_STATES, "sensor.gone")
+    client = await hass_ws_client(hass)
+    ask = {"type": f"{DOMAIN}/clean", "targets": ["orphans"], "entity_ids": ["sensor.gone"]}
+    with full_disk():
+        msg = await _ws(client, ask)
+    assert msg["error"]["message"] == "not_saved"
+    await database.async_wait_idle(hass)
+    assert await _query(hass, Q_STATES, "sensor.gone") == before
+    assert _undo_files(hass) == [] and coordinator.store.data.running is None
+    details = coordinator.store.data.history[-1]["details"]
+    assert details["failed"] == "not_saved" and "undo" not in details
+    # with room again the same goes
+    assert (await _ws(client, ask))["result"]["undo"]
+
+
+async def test_no_shorter_history_whose_undo_cannot_be_noted(hass: HomeAssistant) -> None:
+    """Asked before the setting changes: else the night would delete without an Undo."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    hass.states.async_set("sensor.short", "1")
+    await async_wait_recording_done(hass)
+    await coordinator.async_run_analysis()
+    purge = AsyncMock(return_value=0)
+    with (
+        patch.object(database, "async_purge_entities", purge),
+        full_disk(),
+        pytest.raises(HomeAssistantError, match="not_saved"),
+    ):
+        await coordinator.retention.async_apply_recorder_changes(
+            retention={"sensor.short": "drop"}, purge_now=True
+        )
+    purge.assert_not_awaited()
+    assert coordinator.store.data.retention == {} and _undo_files(hass) == []
+
+
+async def test_no_undo_that_cannot_be_noted(hass: HomeAssistant) -> None:
+    """A stop in the middle needs the note: refused before anything changes, later it goes."""
+    entry, undo_id = await _dropped(hass)
+    coordinator = entry.runtime_data
+    with (
+        full_disk(),
+        patch.object(undo, "restore", side_effect=AssertionError("nothing may come back")),
+        pytest.raises(HomeAssistantError, match="not_saved"),
+    ):
+        await coordinator.undo.async_undo(undo_id)
+    assert coordinator.data.get("busy") is None and coordinator.store.data.running is None
+    assert _undo_files(hass) != []
+    # full only once it runs: what came back stays, and it is done
+    with full_disk(2) as failed:
+        assert (await coordinator.undo.async_undo(undo_id))["added"]["states"]
+    assert failed

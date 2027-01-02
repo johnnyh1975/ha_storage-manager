@@ -648,6 +648,14 @@ async def async_energy_roles(hass: HomeAssistant) -> dict[str, str]:
         if isinstance(name := flow.get(key), str):
             out[name] = role
 
+    # since 2027.1 a source says what it is about and what it does there
+    for source in data.get("sources") or []:
+        kind = (source.get("resource"), source.get("type"))
+        if kind == ("electricity", "production"):
+            take(source, "stat_energy_from", "solar")
+        elif kind == ("electricity", "meter"):
+            take(source, "stat_energy_from", "grid")
+            take(source, "stat_energy_to", "return")
     for source in data.get("energy_sources") or []:
         if source.get("type") == "solar":
             take(source, "stat_energy_from", "solar")

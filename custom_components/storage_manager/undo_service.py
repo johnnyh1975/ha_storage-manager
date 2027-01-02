@@ -683,6 +683,8 @@ class UndoService:
             # there"). Undo waits for it, or refuses and changes nothing.
             if not await database.async_wait_idle(self._c.hass, UNDO_PURGE_WAIT):
                 raise HomeAssistantError("undo_purge_running")
+            # a stop in the middle needs the note below on disk: asked before anything changes
+            await self._c.store.async_save_or_stop()
             self._c.set_busy("undo")
             # what the tail puts back goes into the note first: a stop that
             # cuts the restore off leaves rows back but the change's settings

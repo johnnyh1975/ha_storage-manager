@@ -1276,7 +1276,11 @@ class Rescue:
             },
             "undo": {"id": undo_id, "bytes": info["bytes"], "rows": info["rows"]},
         }
-        await self._c.store.async_mark_running(ACTION, note)
+        try:
+            await self._c.store.async_mark_running(ACTION, note, or_stop=True)
+        except HomeAssistantError:
+            await self._c.undo_files.async_drop(note["undo"])
+            raise
         failed: str | None = "stopped"
         try:
             for metadata_id, places in groupby(scan["items"], key=lambda i: i["metadata_id"]):
@@ -1285,7 +1289,7 @@ class Rescue:
                 items = list(places)
                 rows = await hass.async_add_executor_job(self._rows, scan["work"], items)
                 note["open"] = metadata_id
-                await self._c.store.async_mark_running(ACTION, note)
+                await self._c.store.async_mark_running(ACTION, note, or_stop=True)
                 ids = await self._async_one(items, rows)
                 if ids is not None:
                     written.update(ids)

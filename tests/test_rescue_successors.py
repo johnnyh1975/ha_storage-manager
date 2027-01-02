@@ -475,3 +475,47 @@ async def test_what_the_energy_dashboard_uses_a_meter_for(
         }
     with patch("homeassistant.components.energy.data.async_get_manager", side_effect=ValueError):
         assert await usage.async_energy_roles(hass) == {}
+
+
+async def test_energy_roles_since_2027_1(hass: HomeAssistant) -> None:
+    """A source names its resource and its type; a gas meter is a meter too, but not of the grid."""
+
+    class Manager:
+        data = {
+            "sources": [
+                {
+                    "resource": "electricity",
+                    "type": "meter",
+                    "stat_energy_from": "sensor.in",
+                    "stat_energy_to": "sensor.out",
+                },
+                # a connection that only feeds in
+                {
+                    "resource": "electricity",
+                    "type": "meter",
+                    "stat_energy_from": None,
+                    "stat_energy_to": "sensor.out2",
+                },
+                {"resource": "electricity", "type": "production", "stat_energy_from": "sensor.sun"},
+                {
+                    "resource": "electricity",
+                    "type": "storage",
+                    "stat_energy_from": "sensor.battery_out",
+                    "stat_energy_to": "sensor.battery_in",
+                },
+                {"resource": "gas", "type": "meter", "stat_energy_from": "sensor.gas"},
+            ],
+            "devices": [],
+            "fixed_costs": [],
+        }
+
+    async def manager(_hass: HomeAssistant) -> Any:
+        return Manager
+
+    with patch("homeassistant.components.energy.data.async_get_manager", manager):
+        assert await usage.async_energy_roles(hass) == {
+            "sensor.in": "grid",
+            "sensor.out": "return",
+            "sensor.out2": "return",
+            "sensor.sun": "solar",
+        }

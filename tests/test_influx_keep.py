@@ -25,7 +25,7 @@ from custom_components.storage_manager.store import ManagerData
 
 from .conftest import setup_entry
 from .fake_influx import FakeInflux
-from .helpers import _ws
+from .helpers import _ws, full_disk
 
 pytestmark = pytest.mark.usefixtures("socket_enabled", "prepared_hass")
 
@@ -861,3 +861,22 @@ async def test_the_fields_are_asked_for_at_once(server: FakeInflux, c) -> None:
     with patch.object(InfluxClient, "async_query", noted):
         await c.influx.async_keep({"default": 365}, dry_run=True, final=False)
     assert [q for q in asked if q.startswith("SHOW FIELD KEYS")] == ["SHOW FIELD KEYS"]
+
+
+async def test_a_way_back_that_cannot_be_noted(server: FakeInflux, c) -> None:
+    """No deletion and no new time, and no Undo the next start would delete again."""
+    before = server.points()
+    with full_disk():
+        said = await _set(c, {"default": 365})
+    assert said["keep"]["last"]["error"] == "no_copy" and said["keep"]["default"] is None
+    assert server.points() == before
+    assert not list(undo.undo_dir(c.hass.config.config_dir).glob("*"))
+
+    await _set(c, {"default": 365})
+    shorter = server.points()
+    undo_id = c.store.data.history[-1]["details"]["undo"]["id"]
+    with full_disk(), pytest.raises(HomeAssistantError, match="not_saved"):
+        await c.undo.async_undo(undo_id)
+    assert server.points() == shorter and c.store.data.influx["keep"] == 365
+    await c.undo.async_undo(undo_id)
+    assert server.points() == before
