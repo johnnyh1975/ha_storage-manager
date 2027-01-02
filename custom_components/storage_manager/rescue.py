@@ -710,7 +710,11 @@ class Rescue:
             "copy": scan["copy"]["name"],
             "undo": {"id": undo_id, "bytes": info["bytes"], "rows": info["rows"]},
         }
-        await self._c.store.async_mark_running(ACTION, note)
+        try:
+            await self._c.store.async_mark_running(ACTION, note, or_stop=True)
+        except HomeAssistantError:
+            await self._c.undo.async_drop(note["undo"])
+            raise
         failed: str | None = "stopped"
         try:
             for item in scan["items"]:
@@ -718,7 +722,7 @@ class Rescue:
                     break
                 rows = await hass.async_add_executor_job(self._rows, scan["work"], item)
                 note["open"] = item["metadata_id"]
-                await self._c.store.async_mark_running(ACTION, note)
+                await self._c.store.async_mark_running(ACTION, note, or_stop=True)
                 ids = await self._async_one(item, rows)
                 if ids is not None:
                     written[str(item["metadata_id"])] = ids

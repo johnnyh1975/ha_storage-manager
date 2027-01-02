@@ -38,7 +38,7 @@ from custom_components.storage_manager.targets import Target, chosen, needs_back
 from custom_components.storage_manager.usage import EntityUsage
 
 from .conftest import setup_entry
-from .helpers import Q_STATES, _event_rows, _query, _ws
+from .helpers import Q_STATES, _event_rows, _query, _ws, full_disk
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
@@ -1239,3 +1239,25 @@ async def test_a_running_cleanup_is_named_for_a_page_loaded_meanwhile(
     assert await cleaning() is None
     # the entry of the activity is there by then, and not older than the start
     assert coordinator.store.data.history[-1]["time"] >= now["since"]
+
+
+async def test_what_undo_switches_back_is_on_disk_before_anything_goes(hass: HomeAssistant) -> None:
+    """The list of disabled entities or statistics cannot be saved: no row is deleted."""
+    coordinator = (await setup_entry(hass)).runtime_data
+    service = coordinator.cleanup
+    sel = cleanup.Selection()
+    sel.dead = [{"entity_id": "sensor.dead_a", "bytes": 10}]
+    sel.unused = [{"statistic_id": "sensor.rssi", "kind": "noise", "bytes": 5}]
+    never = AsyncMock(side_effect=AssertionError("nothing may be deleted"))
+    with (
+        patch.object(coordinator.dead, "disable"),
+        patch.object(database, "async_purge_entities", never),
+        patch.object(database, "async_clear_statistics", never),
+        full_disk(),
+    ):
+        for step in (
+            service._clean_dead(sel, {}, {}),
+            service._clean_unused_statistics(sel, {}, {}, []),
+        ):
+            with pytest.raises(HomeAssistantError, match="not_saved"):
+                await step

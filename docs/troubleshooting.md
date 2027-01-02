@@ -58,6 +58,16 @@ The old file stays beside the new one as `storage_manager.yaml.bak` (`.bak1` and
 
 **Resolution**: Free space first, or continue without a backup if you accept that deleted history can't be restored. With a database server, back it up yourself before switching off **Back up before deleting from the database**.
 
+## Message: "Storage Manager could not save its own notes"
+
+**Description**: Home Assistant could not write a file: the disk is full, holds too many files, or has become read-only. Without these notes there would be no reliable Undo, so the change stopped. You see this message from Home Assistant 2027.1 on; older versions only write it to their log.
+
+**Resolution**:
+
+1. Free up space under **Cleanup**, files first. The emergency path works without these notes.
+2. When there is space left, look at the log of Home Assistant. It names the file and the reason, for example *Read-only file system*, which often means that an SD card is failing.
+3. Try the change again.
+
 ## The database is damaged, or the graphs suddenly start anew
 
 **Resolution**:

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- **Ready for Home Assistant 2027.1 when a disk takes no more files.** From that version on, saving our own file raises an error instead of only logging it. The emergency path stopped before it deleted anything, the nightly run did not start, and a reload left Storage Manager switched off until the next restart of Home Assistant. They go on now, and the file is written once there is room.
+- A deletion, correction or move with Undo stops before it changes anything when Home Assistant 2027.1 says that the way back cannot be saved, and the message says why. See [the disk takes no more files](docs/troubleshooting.md#message-storage-manager-could-not-save-its-own-notes).
+
 ## 2.2.0 – 2026-12-31
 Where does old history go when the database gets too big? InfluxDB can be the lasting store, for the long-term statistics and for old single values, with Grafana for charts of all years. Whole rooms and devices can be kept longer, settings can be brought back or moved to another Home Assistant, and most pages are shorter with more pictures. Coming from 2.1, read [From 2.1 to 2.2](docs/upgrading.md#from-21-to-22) first.
 

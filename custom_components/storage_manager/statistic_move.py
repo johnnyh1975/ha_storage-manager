@@ -33,7 +33,6 @@ from difflib import SequenceMatcher
 import importlib
 import logging
 import math
-from pathlib import Path
 import time
 from typing import TYPE_CHECKING, Any, NotRequired, TypedDict
 
@@ -763,17 +762,23 @@ class StatisticMove:
                 elif made := safety_result["backup"]:
                     note["backup"] = made["name"]
                 # old hours come to the target: the sweep must not clear them
-                self._c.store.data.stats_off_sweep.pop(target, None)
-                await self._c.store.async_mark_running(ACTION, note)
+                sweep = self._c.store.data.stats_off_sweep.pop(target, None)
+                try:
+                    await self._c.store.async_mark_running(
+                        ACTION, note, or_stop=undo_info is not None
+                    )
+                except HomeAssistantError:
+                    if sweep is not None:
+                        self._c.store.data.stats_off_sweep[target] = sweep
+                    await self._c.undo.async_drop(undo_info)
+                    raise
                 try:
                     if not await async_run_on_recorder(hass, job):  # pragma: no cover
                         raise HomeAssistantError("move_unavailable")
                 except HomeAssistantError as err:
                     await self._c.store.async_clear_running()
                     # nothing was written: the undo file has nothing to undo
-                    if undo_info is not None:
-                        path = undo.path_for(hass.config.config_dir, undo_info["id"])
-                        await hass.async_add_executor_job(Path.unlink, path, True)
+                    await self._c.undo.async_drop(undo_info)
                     own = str(_own_error(err))
                     if own.startswith("move_") and own[5:] in BLOCK_REASONS:
                         # changed while the backup ran: what was confirmed does not hold

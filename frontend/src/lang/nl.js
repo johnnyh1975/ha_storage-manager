@@ -685,6 +685,7 @@ export const nl = {
   err_orphans_not_ready: "Home Assistant start nog: entiteiten van integraties die nog laden zouden verwijderd lijken. Probeer het opnieuw zodra het gestart is.",
   err_recorder_stopped: "De recorder van Home Assistant is gestopt. Er wordt niets meer in de database veranderd; herstart Home Assistant.",
   err_recorder_stuck: "De recorder van Home Assistant kan zijn laatste waarden niet opslaan. Er wordt niets meer in de database veranderd; herstart Home Assistant. De reden staat in het logboek.",
+  err_not_saved: "Storage Manager kon zijn eigen notities niet opslaan, omdat de schijf vol is of niet beschreven kan worden. Zonder die notities is ongedaan maken niet betrouwbaar, daarom is het gestopt voordat er nog iets in de database werd verwijderd of geschreven. Maak wat ruimte vrij en probeer het opnieuw.",
   err_busy: "Er loopt al een andere wijziging. Probeer het opnieuw als die klaar is; er is niets verwijderd.",
   err_not_loaded: "Storage Manager wordt opnieuw geladen. Probeer het zo opnieuw; er is niets verwijderd.",
   err_move_interrupted: "Deze overdracht werd door een herstart onderbroken voordat bekend was of ze geschreven was. Ongedaan maken zou de oude uren naast de overgedragen uren terugzetten, dus dat wordt hier niet aangeboden. Controleer beide statistieken onder {tools} → Statistieken.",

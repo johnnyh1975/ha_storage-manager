@@ -33,7 +33,7 @@ from custom_components.storage_manager.const import CARRY_TS, DOMAIN
 from custom_components.storage_manager.recorder_tasks import async_run_on_recorder
 
 from .conftest import setup_entry
-from .helpers import _ws
+from .helpers import _ws, full_disk
 
 pytestmark = pytest.mark.usefixtures("prepared_hass")
 
@@ -1110,3 +1110,17 @@ async def test_a_total_carried_on_is_no_first_hour(hass: HomeAssistant) -> None:
     plan = await database.async_read(hass, lambda s: statistic_move.plan(s, OLD, NEW, now, target))
     assert plan["blocked"] is None
     assert plan["old"]["first"] == _hour0().timestamp()
+
+
+async def test_no_move_whose_undo_cannot_be_noted(hass: HomeAssistant) -> None:
+    """Nothing is moved, the Undo file goes, and the sweep knows its hours as before."""
+    coordinator = (await setup_entry(hass, {"targeted_backup": True})).runtime_data
+    await _import(hass, OLD, range(2), 1.0)
+    _sensor(hass)
+    coordinator.store.data.stats_off_sweep = {NEW: 5.0}
+    with full_disk(), pytest.raises(HomeAssistantError, match="not_saved"):
+        await coordinator.statistic_move.async_move(OLD, NEW)
+    assert len(await _rows(hass, OLD)) == 2
+    assert coordinator.store.data.stats_off_sweep == {NEW: 5.0}
+    assert coordinator.store.data.running is None
+    assert not list(undo.undo_dir(hass.config.config_dir).glob("*"))

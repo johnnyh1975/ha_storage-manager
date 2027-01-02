@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import fields
+from datetime import timedelta
 from pathlib import Path
 import time
 from types import SimpleNamespace
@@ -10,15 +11,26 @@ from unittest.mock import AsyncMock, patch
 
 from homeassistant.const import EVENT_HOMEASSISTANT_FINAL_WRITE, EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import async_fire_time_changed
 
-from custom_components.storage_manager.const import DOMAIN, HISTORY_MAX, PACKAGE_FILE
-from custom_components.storage_manager.store import ManagerData, ManagerStore
+from custom_components.storage_manager.const import (
+    DOMAIN,
+    HISTORY_MAX,
+    PACKAGE_FILE,
+    STORAGE_KEY,
+)
+from custom_components.storage_manager.store import (
+    ANALYSIS_KEY,
+    SAVE_DELAY,
+    ManagerData,
+    ManagerStore,
+)
 
 from .conftest import setup_entry
-from .helpers import _ws
+from .helpers import _ws, full_disk
 
 
 def test_every_field_is_saved() -> None:
@@ -290,8 +302,6 @@ async def test_the_way_back_of_a_change_is_on_disk_at_once(
     running note is already cleared, a crash then would hide the Undo."""
     from homeassistant.util import dt as util
 
-    from custom_components.storage_manager.const import STORAGE_KEY
-
     store = ManagerStore(hass)
     await store.async_load()
     store.log("cleanup", 10, {"undo": {"id": "u1"}})
@@ -306,8 +316,6 @@ async def test_the_way_back_of_a_change_is_on_disk_at_once(
 async def test_a_closed_store_writes_nothing(hass: HomeAssistant, hass_storage) -> None:
     """After the unload a late change of the old instance must not overwrite
     what the instance after a reload saved."""
-    from custom_components.storage_manager.const import STORAGE_KEY
-
     old = ManagerStore(hass)
     await old.async_load()
     await old.async_close()
@@ -362,8 +370,6 @@ async def test_closing_takes_no_write_scheduled_during_the_flush(
 ) -> None:
     """Closed before the flush awaits: a change scheduled meanwhile is not written
     ten seconds later over what the next instance saved."""
-    from custom_components.storage_manager.const import STORAGE_KEY
-
     old = ManagerStore(hass)
     await old.async_load()
     real = old._store.async_save
@@ -410,3 +416,63 @@ def test_what_waits_and_was_tried_survives_a_restart() -> None:
     again = ManagerData.from_dict(data.as_dict())
     assert again.stats_waiting == ["sensor.a", "sensor.b"]
     assert again.small_backups["tried"] == "2026-12-25T10:00:00+00:00"
+
+
+async def test_a_full_disk_stops_no_save(hass: HomeAssistant, caplog) -> None:
+    """Home Assistant 2027.1 raises what it only logged before: said, tried again, not raised."""
+    store = ManagerStore(hass)
+    await store.async_load()
+    store.analysis_changed()
+    with full_disk() as failed:
+        assert await store.async_save() is False
+        assert await store.async_flush() is False
+        # the entry with an Undo is written by a task of its own: nobody catches there
+        store.log("cleanup", 10, {"undo": {"id": "u1"}})
+        await hass.async_block_till_done()
+        await store.async_mark_running("cleanup", {})
+        await store.async_clear_running()
+        with pytest.raises(HomeAssistantError, match="not_saved"):
+            await store.async_save_or_stop()
+        with pytest.raises(HomeAssistantError, match="not_saved"):
+            await store.async_mark_running("cleanup", {}, or_stop=True)
+    assert set(failed) == {STORAGE_KEY, ANALYSIS_KEY}
+    assert "No space left on device" in caplog.text
+    # what did not start leaves no note, and the analysis still waits for its file
+    assert store.data.running is None and store._analysis_dirty
+
+
+async def test_what_a_full_disk_refused_is_written_later(hass: HomeAssistant, hass_storage) -> None:
+    """There is room again: written without another change."""
+    store = ManagerStore(hass)
+    await store.async_load()
+    store.data.retention = {"sensor.a": "1"}
+    with full_disk():
+        await store.async_save()
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(seconds=SAVE_DELAY + 1))
+    await hass.async_block_till_done()
+    assert hass_storage[STORAGE_KEY]["data"]["retention"] == {"sensor.a": "1"}
+
+
+@pytest.mark.parametrize("after", [0, 1])
+async def test_a_run_nobody_watches_goes_on_with_a_full_disk(
+    hass: HomeAssistant, after: int
+) -> None:
+    """Full from the start, or only at the end: the nightly run deletes, and is logged as done."""
+    store = ManagerStore(hass)
+    await store.async_load()
+    ran, logged = [], []
+    with full_disk(after) as failed:
+        async with store.async_scheduled("retention", {}, logged.append):
+            ran.append(1)
+    assert failed and ran == [1] and logged == [{}] and store.data.running is None
+
+
+async def test_a_full_disk_does_not_keep_the_entry_loaded(hass: HomeAssistant) -> None:
+    """Every file is written at the unload: none of them may stop it, nor the next start."""
+    entry = await setup_entry(hass)
+    folders = entry.runtime_data.folders
+    await folders._async_load()
+    with full_disk() as failed:
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    assert len(set(failed)) == 4
+    assert await hass.config_entries.async_setup(entry.entry_id)
