@@ -8,9 +8,15 @@
 - On a phone the map is flatter and the list below it names its colours, and the five biggest entities come first; a tap opens one, and all others are behind *Search and filter all*. A warning about the database no longer unfolds by itself, an error still does.
 
 ### Fixed
+- Everything corrected in 2.2.1; 2.3.0b1 does not have it.
+- **Bring old statistics back** warns again before a grid meter goes in front of one for the energy you return: Home Assistant 2027.1 stores the Energy settings in a new form.
+
+## 2.2.1 – 2027-01-02
+A correction for Home Assistant 2027.1. Nothing else changes, and there is nothing to set up. It is made from 2.2.0 and holds nothing of 2.3.0b1.
+
+### Fixed
 - **Ready for Home Assistant 2027.1 when a disk takes no more files.** From that version on, saving our own file raises an error instead of only logging it. The emergency path stopped before it deleted anything, the nightly run did not start, and a reload left Storage Manager switched off until the next restart of Home Assistant. They go on now, and the file is written once there is room.
 - A deletion, correction or move with Undo stops before it changes anything when Home Assistant 2027.1 says that the way back cannot be saved, and the message says why. See [the disk takes no more files](docs/troubleshooting.md#message-storage-manager-could-not-save-its-own-notes).
-- **Bring old statistics back** warns again before a grid meter goes in front of one for the energy you return: Home Assistant 2027.1 stores the Energy settings in a new form.
 
 ## 2.3.0b1 – 2027-01-01 (public beta)
 Are years of statistics missing, or is one hour of a meter far too high? Long-term statistics come back from more places and into gaps too, and wrong meter jumps are found and corrected on your yes, both with a preview and Undo. Coming from 2.2, see [From 2.2 to 2.3](docs/upgrading.md#from-22-to-23).

@@ -18,6 +18,10 @@ Two things run by themselves with an InfluxDB that is connected, and neither del
 
 `binary_sensor.storage_manager_problem` can also name `influxdb`, `influxdb_archive` and `influxdb_refused` in its attribute `problems`. See [what they mean](entities.md#binary-sensors).
 
+### Going back to 2.2.0
+
+No preparation is needed: 2.2.1 stores nothing that 2.2.0 does not know. With Home Assistant 2027.1, 2.2.0 cannot free space when the disk takes no more files.
+
 ### Going back to 2.1
 
 **2.1 does not know the archive nor the longer times and can delete history the next night.** Go through these steps before, in this order; skip what you never used:
