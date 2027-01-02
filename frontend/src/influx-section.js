@@ -57,10 +57,15 @@ export const InfluxSection = (Base) =>
       return !!(s?.connected && (s.server?.error || s.away_since || s.sending === false));
     }
 
+    /** The choice of entities waits for the user: for lines to replace, or for the packages folder. */
+    get _influxByHand() {
+      return ["by_hand", "packages"].includes(this._influx?.choice?.state);
+    }
+
     /** Something about it needs a look; while both are set up in one go the steps say how it goes. */
     get _influxBad() {
       const s = this._influx;
-      return !this._grafanaWithInflux && !!(this._influxDown || (s?.connected && (s.copy.error || s.refused?.rows.length || (s.copy.on && s.server?.keeps) || this._influxListWrong || this._influxNotes(s.yaml).some(NEEDS_LOOK))));
+      return !this._grafanaWithInflux && !!(this._influxDown || (s?.connected && (s.copy.error || s.refused?.rows.length || (s.copy.on && s.server?.keeps) || this._influxListWrong || this._influxByHand || this._influxNotes(s.yaml).some(NEEDS_LOOK))));
     }
 
     /** All of it on the page "Long-term data": the setup, its steps, or how it is doing. */
@@ -347,7 +352,7 @@ export const InfluxSection = (Base) =>
     _influxSetup(s) {
       const t = this.t;
       const { choice, yaml } = s;
-      const own = choice.state === "by_hand" || choice.state === "packages";
+      const own = this._influxByHand;
       const named = yaml?.readable && yaml.filter && !yaml.gone.length ? yaml.filter.include.entities.length + yaml.filter.exclude.entities.length : 0;
       // open by itself only when something is wrong; after a click it stays as the user left it
       const wrong = !!(own || (yaml && (!yaml.readable || !yaml.filter || yaml.gone.length || yaml.connection === "other")));
@@ -356,7 +361,7 @@ export const InfluxSection = (Base) =>
       const kinds = f ? [...f.domains, ...f.entity_globs] : [];
       const parts = [...kinds.slice(0, 3), ...(kinds.length > 3 ? [`+${number(kinds.length - 3, this.lang)}`] : []), ...(f && f.entities.length ? [t("influx_singles", { n: number(f.entities.length, this.lang) })] : [])];
       const notes = this._influxNotes(yaml);
-      const warn = notes.some(NEEDS_LOOK);
+      const warn = own || notes.some(NEEDS_LOOK);
       const line = [parts.join(", ") || (f ? t("influx_rest") : s.server.database), notes.length ? t("influx_notes", { n: number(notes.length, this.lang) }) : ""].filter(Boolean).join(" · ");
       return this._section("influx-setup", {
         title: t("influx_your_setup"), icon: "mdi:database-cog-outline", sub: line, warn, fold: true, open: wrong, state: wrong ? "look" : "",

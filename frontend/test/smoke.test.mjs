@@ -4512,7 +4512,7 @@ describe("2.3: the Database tab in order, and the page for long-term data", () =
         const host = document.querySelector("storage-manager-panel");
         const was = [host._influx, host._influxList, host._influxListFailed];
         const yaml = { readable: true, filter: { include: { domains: [], entity_globs: [], entities: [] }, exclude: { domains: [], entity_globs: [], entities: [] } }, gone: [], connection: "same" };
-        host._influx = { ...host._influx, yaml: { ...yaml, ...change.yaml }, server: { ...host._influx.server, ...change.server }, copy: { ...host._influx.copy, ...change.copy } };
+        host._influx = { ...host._influx, yaml: { ...yaml, ...change.yaml }, server: { ...host._influx.server, ...change.server }, copy: { ...host._influx.copy, ...change.copy }, choice: { ...host._influx.choice, ...change.choice } };
         if (change.list) host._influxList = { ...host._influxList, state: change.list };
         if (change.failed) [host._influxList, host._influxListFailed] = [undefined, true];
         await host.updateComplete;
@@ -4526,7 +4526,18 @@ describe("2.3: the Database tab in order, and the page for long-term data", () =
       for (const change of [
         { yaml: { readable: false } }, { yaml: { gone: ["sensor.away"] } }, { yaml: { connection: "other" } },
         { list: "unreadable" }, { list: "refused" }, { failed: true }, { server: { keeps: 30 * 86400 }, copy: { on: true } },
+        { choice: { state: "by_hand" } }, { choice: { state: "packages" } },
       ]) assert.match(await warns(change), /InfluxDB: Problem/, JSON.stringify(change));
+      // and its line on the page carries the mark too
+      for (const state of ["by_hand", "packages"]) {
+        await page.evaluate(async (state) => {
+          const host = document.querySelector("storage-manager-panel");
+          host._influx = { ...host._influx, choice: { ...host._influx.choice, state } };
+          await host._openLongterm();
+        }, state);
+        assert.equal(await panel.locator("#sec-influx-setup .fold-toggle .warn-text").count(), 1, state);
+        await panel.locator(".page-back").click();
+      }
       // without the copy a time set on the server is a choice: said, not warned of
       await page.evaluate(async () => { window.__influx.server.keeps = 30 * 86400; await document.querySelector("storage-manager-panel")._loadInflux(); });
       assert.match(await line.textContent(), /InfluxDB \(Kept: 30 days\)/);
